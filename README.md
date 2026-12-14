@@ -41,6 +41,8 @@ Tracking follows only your right hand, so the other one can hold a mic. If your 
 
 ## Credits
 
+The hand model in `public/assets/models` is Google's [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) (float16, version 1), Apache License 2.0. It is the unchanged `hand_landmarker.task` file, renamed to `.bin` so game hosts that check file types accept it.
+
 Trees, bushes, flowers, ferns, rocks and pebbles in `public/assets/nature` are from Quaternius' [Stylized Nature MegaKit](https://quaternius.com/packs/stylizednaturemegakit.html) (free Standard version, CC0 1.0; see `LICENSE-Quaternius.txt` there). The glTF files are unchanged except that normal maps were dropped and textures downscaled to 512 or 1024 px.
 
 The path and riverbank use the colour and OpenGL normal maps from [Rocky Trail 02 by Amal Kumar, Poly Haven](https://polyhaven.com/a/rocky_trail_02), CC0 1.0.

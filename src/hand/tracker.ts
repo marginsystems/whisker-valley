@@ -56,7 +56,8 @@ class LandmarkFilter {
   }
 }
 
-const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+/** Google's hand_landmarker.task (float16, version 1), served with the game so it also runs where other servers are blocked. */
+const MODEL_URL = new URL('assets/models/hand_landmarker.bin', document.baseURI).href;
 
 export interface HandFrame {
   /** Time of the video frame, ms. */

@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  // Relative paths, so a build also runs from a subfolder, such as a game host's /b/<build>/.
+  base: './',
   server: { port: 8793, host: true },
   build: {
     target: 'es2022',
