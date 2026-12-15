@@ -19,4 +19,5 @@ export default defineConfig({
     },
   },
   optimizeDeps: { exclude: ['@dimforge/rapier3d-compat'] },
+  worker: { format: 'es' },
 });

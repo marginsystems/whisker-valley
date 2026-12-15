@@ -30,6 +30,8 @@ import { MagicHand } from './magic-hand.ts';
 import { FirstPersonStaff } from './fp-staff.ts';
 import { playGesture } from './hand/synthetic.ts';
 import { installUiSprings } from './util.ts';
+import { applyValleyBounce, createValleyBounceController, patchValleyMaterial } from './render/valley-bounce.ts';
+import { buildValleyBounceScene, resolveValleyBounceTheme } from './render/valley-bounce-scene.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -109,6 +111,7 @@ async function main(): Promise<void> {
   const fx = new Effects(scene, post, field);
   const sfx = new Sfx();
   const chunks = new Chunks(physics, fx, sfx);
+  for (const b of town.buildings) for (const p of b.parts) patchValleyMaterial(p.material);
   chunks.addBuildings(town.buildings);
   scene.add(chunks.group);
   const creatures = new ValleyCreatures(fx, sfx, chunks);
@@ -159,6 +162,7 @@ async function main(): Promise<void> {
       spells.cancelCarves(); chunks.rebuild();
       windmillShattered = false;
     }
+    syncBounceScene();
   };
   const warpToNextPlanet = (swallowed = 4, fromStargate = false): void => {
     if (warping) return;
@@ -204,6 +208,32 @@ async function main(): Promise<void> {
     const ev = gestures.update(f);
     if (ev) pendingGestures.push(ev);
   });
+
+  // Patch every lit material in the scene BEFORE prewarm so shardMaterial(), tintedMaterial(),
+  // and ChunkBatches inherit bounce cleanly without tripping late shader compiles.
+  applyValleyBounce(scene);
+  for (const o of kit.values()) applyValleyBounce(o);
+  const bounceKey = (): string => {
+    const theme = resolveValleyBounceTheme(lighting.mood, lighting.planet);
+    const alive = creatures.crystalAliveStates().map((v) => (v ? '1' : '0')).join('');
+    return `${theme}:${alive}`;
+  };
+  const buildCurrentBounceScene = () =>
+    buildValleyBounceScene({
+      mood: lighting.mood,
+      planet: lighting.planet,
+      crystalAlive: creatures.crystalAliveStates(),
+    });
+  let lastBounceKey = bounceKey();
+  const bounce = createValleyBounceController(buildCurrentBounceScene());
+  const syncBounceScene = (): void => {
+    const key = bounceKey();
+    if (key === lastBounceKey) return;
+    lastBounceKey = key;
+    void bounce.rebake(buildCurrentBounceScene());
+  };
+  creatures.onCrystalsChanged = () => syncBounceScene();
+  addEventListener('beforeunload', () => bounce.dispose());
 
   // Warm the shaders so the first spell, and the first break of each material, does not hitch.
   renderer.compile(scene, camera);
@@ -312,6 +342,7 @@ async function main(): Promise<void> {
       const m = (b.dataset.mood as SkyMood) || 'meadow';
       lighting.setMood(m);
       syncMoodPills(m);
+      syncBounceScene();
     });
   }
   $('play-hand').addEventListener('click', () => { void begin(true); });
@@ -379,8 +410,10 @@ async function main(): Promise<void> {
     cast: (k: SpellKind) => cast(k, { x: 1, y: 0.2 }, 0.5),
     gesture: (k: SpellKind) => playGesture(k, (f) => tracker.inject(f)),
     toggleView: () => player.toggleView(),
-    setMood: (m: SkyMood) => { lighting.setMood(m); syncMoodPills(m); },
+    setMood: (m: SkyMood) => { lighting.setMood(m); syncMoodPills(m); syncBounceScene(); },
     setPlanet: (p: PlanetId) => applyPlanet(p, true),
+    getBounceStats: () => bounce.stats(),
+    setBounceEnabled: (on: boolean) => bounce.setEnabled(on),
     warp: () => warpToNextPlanet(5),
     player, camera, props, chunks, spells, ground, gestures, renderer, scene, post, fx, creatures, lighting, monuments,
     slash: (x: number, y: number, dx: number, dy: number) => cast('cleave', { x: dx, y: dy }, 0.6, { x, y }),
@@ -489,6 +522,7 @@ async function main(): Promise<void> {
       if (input.wasPressed('KeyT')) {
         const next = lighting.cycleMood();
         syncMoodPills(next);
+        syncBounceScene();
         sfx.chime(next === 'twilight' ? 0.82 : next === 'sunset' ? 1.05 : 1.2);
         const label = next === 'meadow' ? 'Sunlit Meadow' : next === 'sunset' ? 'Golden Sunset' : 'Enchanted Twilight';
         const col = next === 'meadow' ? '#8fd8ff' : next === 'sunset' ? '#ffae52' : '#c9a2ff';
@@ -840,6 +874,7 @@ async function main(): Promise<void> {
     fx.smoke.setViewportHeight(renderer.domElement.height);
     // Amortize shadow map renders to every 2nd frame: halves shadow GPU cost with zero visible lag!
     if ((frameCount++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
+    bounce.update(now);
     chunks.draw();
     post.composer.render(dt);
     input.endFrame();

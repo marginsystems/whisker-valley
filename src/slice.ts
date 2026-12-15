@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patchValleyStandardMaterial } from './render/valley-bounce.ts';
 
 /**
  * Cuts meshes exactly along planes. Triangles that cross the plane are clipped
@@ -126,7 +127,7 @@ export function partsByMaterial(parts: Part[], copy: boolean): Part[] {
 // ---- Cut material: the fresh cross-section glows hot, then cools ----
 
 const coolingCuts: { m: THREE.MeshStandardMaterial; t: number }[] = [];
-const restingCut = new THREE.MeshStandardMaterial({ color: 0x5b4a40, roughness: 0.95, side: THREE.DoubleSide });
+const restingCut = patchValleyStandardMaterial(new THREE.MeshStandardMaterial({ color: 0x5b4a40, roughness: 0.95, side: THREE.DoubleSide }));
 
 /** A material for the caps of one cut; it glows and cools over ~2 s. */
 export function freshCutMaterial(hot = new THREE.Color(1.0, 0.42, 0.12)): THREE.MeshStandardMaterial {

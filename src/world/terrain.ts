@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { fbm, smoothstep, valueNoise } from '../util.ts';
 import { craterDelta } from './crater-field.ts';
+import { patchValleyStandardMaterial } from '../render/valley-bounce.ts';
 
 export const TERRAIN_SIZE = 440;
 export const TERRAIN_SEGMENTS = 220;
@@ -116,7 +117,7 @@ export function pathDistance(x: number, z: number): number {
 }
 
 /** Ground shape before the stream is cut in. */
-function baseHeight(x: number, z: number): number {
+export function baseHeight(x: number, z: number): number {
   const r = Math.hypot(x + 6, z + 14);
   const gentle = fbm(x / 60, z / 60, 3) * 1.4 + fbm(x / 21 + 11, z / 21 - 4, 2) * 0.3;
   // The rise the player spawns on.
@@ -161,8 +162,8 @@ export function streamInfo(x: number, z: number): { d: number; level: number } {
 
 export function streamLevelAt(i: number): number { return STREAM_LEVEL[i]!; }
 
-/** Ground height in metres. */
-export function heightAt(x: number, z: number): number {
+/** Undisturbed ground height in metres (stream carved in, without dynamic craters). */
+export function staticHeightAt(x: number, z: number): number {
   let h = baseHeight(x, z);
   const s = streamInfo(x, z);
   if (s.d < STREAM_HALF_WIDTH + 14) {
@@ -172,7 +173,12 @@ export function heightAt(x: number, z: number): number {
     const bed = s.level - 1.0 - 0.3 * smoothstep(W * 0.8, 0, s.d);
     h += (bed - h) * smoothstep(W + 0.9, W - 0.8, s.d);
   }
-  return h + craterDelta(x, z);
+  return h;
+}
+
+/** Ground height in metres. */
+export function heightAt(x: number, z: number): number {
+  return staticHeightAt(x, z) + craterDelta(x, z);
 }
 
 /** 0 where grass should not grow (paths, water), 1 in open meadow. */
@@ -258,7 +264,8 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         float grain = clamp(dot(trail, vec3(0.25, 0.6, 0.15)) * 7.0, 0.45, 1.7);
         diffuseColor.rgb = mix(grass * mix(1.0, grain, 0.22), trail * 1.45, vSoil * 0.94);`);
   };
-  return mat;
+  mat.customProgramCacheKey = () => 'valley-terrain';
+  return patchValleyStandardMaterial(mat);
 }
 
 export function buildTerrain(): Terrain {

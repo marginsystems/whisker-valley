@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { meshParts, type Part } from '../slice.ts';
+import { patchValleyLambertMaterial } from '../render/valley-bounce.ts';
 
 /**
  * Trees, bushes, flowers and rocks from Quaternius' Stylized Nature MegaKit (CC0,
@@ -73,7 +74,7 @@ function foliageMaterial(src: THREE.MeshStandardMaterial, tint: THREE.Color, swa
         reflectedLight.indirectDiffuse *= vec3(0.98, 1.04, 1.11);`);
   };
   m.customProgramCacheKey = () => `foliage${sway.toFixed(3)}-${rounded}`;
-  return m;
+  return patchValleyLambertMaterial(m);
 }
 
 const loader = new GLTFLoader();
@@ -104,7 +105,7 @@ export async function loadNature(names: Record<string, NatureStyle>, onProgress:
       } else {
         const m = new THREE.MeshLambertMaterial({ map: src.map, color: src.color, vertexColors: src.vertexColors });
         if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-        o.material = m;
+        o.material = patchValleyLambertMaterial(m);
       }
       o.castShadow = true;
       o.receiveShadow = true;

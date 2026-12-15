@@ -145,6 +145,7 @@ export class ValleyCreatures {
   onEvent: ((ev: CreatureEvent) => void) | null = null;
   onPlayerLaunch: ((vel: THREE.Vector3, featherSec?: number) => void) | null = null;
   onCrystalNova: ((at: THREE.Vector3) => void) | null = null;
+  onCrystalsChanged: ((alive: boolean[]) => void) | null = null;
   private meadowGroup = new THREE.Group();
   private marsGroup = new THREE.Group();
   private aetherGroup = new THREE.Group();
@@ -202,6 +203,11 @@ export class ValleyCreatures {
   guardianStatus(): { awake: boolean; hp: number; maxHp: number; dead: boolean } {
     const g = this.guardian;
     return { awake: g.state !== 'sleep' && g.state !== 'dead', hp: Math.max(0, g.hp), maxHp: g.maxHp, dead: g.state === 'dead' };
+  }
+
+  /** Current alive mask of the 5 Arcane Mana Crystals (drives live bounce emitters). */
+  crystalAliveStates(): boolean[] {
+    return this.crystals.map((cr) => cr.alive);
   }
 
   /** Fast ray check so the crosshair subtly reacts when aiming at the Guardian, a crystal, or a creature. */
@@ -737,13 +743,16 @@ export class ValleyCreatures {
       c.state = 'peck';
       c.root.position.copy(c.pos);
     }
+    let crystalsRestored = false;
     for (const cr of this.crystals) {
+      if (!cr.alive) crystalsRestored = true;
       cr.alive = true;
       cr.respawnAt = 0;
       cr.gem.visible = true;
       cr.halo.visible = true;
       cr.gem.scale.set(0.75, 1.55, 0.75);
     }
+    if (crystalsRestored) this.onCrystalsChanged?.(this.crystalAliveStates());
     for (const m of this.toadstools) {
       m.bounceAnim = 0;
       m.cooldown = 0;
@@ -1013,6 +1022,7 @@ export class ValleyCreatures {
     cr.respawnAt = this.time + 18;
     cr.gem.visible = false;
     cr.halo.visible = false;
+    this.onCrystalsChanged?.(this.crystalAliveStates());
     const at = cr.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
     this.sfx.crystalNova(at);
     this.onCrystalNova?.(at);
@@ -1265,6 +1275,7 @@ export class ValleyCreatures {
   }
 
   private updateCrystals(dt: number): void {
+    let respawned = false;
     for (const cr of this.crystals) {
       if (!cr.alive) {
         if (this.time >= cr.respawnAt) {
@@ -1273,6 +1284,7 @@ export class ValleyCreatures {
           cr.halo.visible = true;
           cr.gem.scale.set(0.1, 0.1, 0.1);
           this.fx.sparks(cr.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), new THREE.Color(3.2, 1.4, 4.8), 16, 6, 0.22);
+          respawned = true;
         }
         continue;
       }
@@ -1293,6 +1305,7 @@ export class ValleyCreatures {
         });
       }
     }
+    if (respawned) this.onCrystalsChanged?.(this.crystalAliveStates());
   }
 
   private updateSheep(dt: number, playerPos: THREE.Vector3, playerSpeed: number, hole: THREE.Vector3 | null): void {

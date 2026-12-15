@@ -51,9 +51,13 @@ export class Spring {
   value: number;
   velocity = 0;
   target: number;
-  constructor(value: number, public stiffness = 170, public damping = 18) {
+  stiffness: number;
+  damping: number;
+  constructor(value: number, stiffness = 170, damping = 18) {
     this.value = value;
     this.target = value;
+    this.stiffness = stiffness;
+    this.damping = damping;
   }
   update(dt: number): number {
     const steps = Math.max(1, Math.ceil(dt / (1 / 240)));

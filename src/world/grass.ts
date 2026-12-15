@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../util.ts';
 import { TERRAIN_SIZE } from './terrain.ts';
+import { attachValleyBounceUniforms, VALLEY_BOUNCE_CUSTOM_GLSL } from '../render/valley-bounce.ts';
 
 /**
  * Grass and flowers as instanced blades in tiles that wrap around the camera, so
@@ -179,6 +180,7 @@ const LIGHTING = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vN;
   varying vec3 vWorld;
+  ${VALLEY_BOUNCE_CUSTOM_GLSL}
 
   vec3 shadeBlade(vec3 albedo, vec3 n, float shadow, float translucency) {
     vec3 viewDir = normalize(cameraPosition - vWorld);
@@ -190,6 +192,7 @@ const LIGHTING = /* glsl */ `
     vec3 amb = mix(uGroundColour, uSkyColour, n.y * 0.5 + 0.5);
     float back = clamp((dot(viewDir, -uSunDir) + 0.5) / 1.5, 0.0, 1.0);
     vec3 lit = albedo * (amb + uSunColour * ndl * shadow);
+    lit += sampleValleyBounce(vWorld, n, n, albedo);
     // Warm sunlit subsurface translucency when light passes through the blade!
     lit += albedo * uSunColour * back * back * (translucency * 1.45) * shadow;
     // Crisp morning dewdrop specular glint along the curved grass blades!
@@ -344,6 +347,7 @@ function createLayer(o: LayerOptions, heightTexture: THREE.Texture, shared: Fiel
   });
   // Share the live uniforms (merge clones them).
   Object.assign(mat.uniforms, shared);
+  attachValleyBounceUniforms(mat.uniforms);
   mat.uniforms['uHeight']!.value = heightTexture;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;

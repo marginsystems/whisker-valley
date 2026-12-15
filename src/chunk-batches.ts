@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { type Part, isCutGlow, shardMaterial } from './slice.ts';
+import { patchValleyStandardMaterial } from './render/valley-bounce.ts';
 
 /**
  * Draws every chunk through a handful of BatchedMeshes, one per material (and shadow
@@ -45,7 +46,7 @@ function cutBatchMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance = vColor.rgb;');
   };
   m.customProgramCacheKey = () => 'chunk-cut-glow';
-  return m;
+  return patchValleyStandardMaterial(m);
 }
 
 const glowColour = new THREE.Color();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { patchValleyStandardMaterial } from '../render/valley-bounce.ts';
 
 /**
  * Loads the Movement Lab prop kits (CC0, see assets/CREDITS.md) and draws their
@@ -79,6 +80,7 @@ function prepareMaterial(m: THREE.Material, hasUv: boolean): void {
     m.emissiveIntensity = 0.7;
   }
   if (m.name === 'HS_tree_leaf') m.side = THREE.DoubleSide;
+  patchValleyStandardMaterial(m);
 }
 
 export type Kit = Map<string, THREE.Object3D>;

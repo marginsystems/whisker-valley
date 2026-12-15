@@ -3,6 +3,7 @@ import { type NatureKit, NatureInstancer, natureTime } from './nature.ts';
 import { heightAt, PATHS, pathDistance, STREAM, WATER_RIBBON_HALF_WIDTH, streamInfo } from './terrain.ts';
 import type { Town } from './town.ts';
 import { mulberry32 } from '../util.ts';
+import { patchValleyLambertMaterial } from '../render/valley-bounce.ts';
 
 type Point = [number, number, number];
 
@@ -80,6 +81,8 @@ function plant(kind: 'lupine' | 'reed'): THREE.Mesh {
           / max(dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), 0.001);
       #endif`);
   };
+  mat.customProgramCacheKey = () => 'wildflower-sway';
+  patchValleyLambertMaterial(mat);
   return new THREE.Mesh(geo, mat);
 }
 
