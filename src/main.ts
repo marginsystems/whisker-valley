@@ -32,6 +32,8 @@ import { playGesture } from './hand/synthetic.ts';
 import { installUiSprings } from './util.ts';
 import { applyValleyBounce, createValleyBounceController, patchValleyMaterial } from './render/valley-bounce.ts';
 import { buildValleyBounceScene, resolveValleyBounceTheme } from './render/valley-bounce-scene.ts';
+import { AutoInstancer } from './render/auto-instance.ts';
+import { createBounceWorker } from './render/bounce-worker.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -209,6 +211,10 @@ async function main(): Promise<void> {
     if (ev) pendingGestures.push(ev);
   });
 
+  // Creatures and monuments repeat the same small parts hundreds of times: draw each kind as one instanced batch.
+  const instancer = new AutoInstancer([creatures.group, monuments.group]);
+  scene.add(instancer.group);
+
   // Patch every lit material in the scene BEFORE prewarm so shardMaterial(), tintedMaterial(),
   // and ChunkBatches inherit bounce cleanly without tripping late shader compiles.
   applyValleyBounce(scene);
@@ -225,7 +231,7 @@ async function main(): Promise<void> {
       crystalAlive: creatures.crystalAliveStates(),
     });
   let lastBounceKey = bounceKey();
-  const bounce = createValleyBounceController(buildCurrentBounceScene());
+  const bounce = createValleyBounceController(buildCurrentBounceScene(), { createWorker: createBounceWorker });
   const syncBounceScene = (): void => {
     const key = bounceKey();
     if (key === lastBounceKey) return;
@@ -245,6 +251,23 @@ async function main(): Promise<void> {
     collect(creatures.group); // the stone guardian shatters into chunks too
     chunks.prewarm(renderer, scene, camera, mats, () => post.composer.render(0), [...fx.warmMaterials(), ...spells.warmMaterials()]);
   }
+  // One frame with the shadow map drawn while the instanced parts' originals still draw themselves too, so their
+  // own shadow programs exist before play (a part leaves its batch if the game ever swaps its material).
+  // The meteor rock is drawn as it is, with a shadow; its shadow program used to get compiled in the title
+  // fly-over by parts that are now instanced, so compile it here.
+  const warmObjects = spells.warmObjects();
+  const warmAt = new THREE.Vector3(0, 0, -6).applyMatrix4(camera.matrixWorld);
+  for (const o of warmObjects) {
+    o.position.copy(warmAt);
+    o.traverse((m) => { m.frustumCulled = false; });
+    scene.add(o);
+  }
+  instancer.warm(() => {
+    renderer.shadowMap.needsUpdate = true;
+    post.composer.render(0);
+  });
+  for (const o of warmObjects) scene.remove(o);
+  instancer.activate();
   progress(1, 'Ready to cast');
   const loading = $('loading');
   setTimeout(() => { loading.style.opacity = '0'; }, 220);
@@ -413,6 +436,7 @@ async function main(): Promise<void> {
     setMood: (m: SkyMood) => { lighting.setMood(m); syncMoodPills(m); syncBounceScene(); },
     setPlanet: (p: PlanetId) => applyPlanet(p, true),
     getBounceStats: () => bounce.stats(),
+    getInstancerStats: () => instancer.stats(),
     setBounceEnabled: (on: boolean) => bounce.setEnabled(on),
     warp: () => warpToNextPlanet(5),
     player, camera, props, chunks, spells, ground, gestures, renderer, scene, post, fx, creatures, lighting, monuments,
@@ -467,8 +491,12 @@ async function main(): Promise<void> {
     bolt: new THREE.Color(1.1, 2.8, 5.5),
     blackhole: new THREE.Color(2.8, 1.0, 5.2),
   };
-  // Adaptive resolution: if frames run long for a second, render fewer pixels; recover when there is headroom.
-  let dpr = MAX_DPR, slowFor = 0, fastFor = 0;
+  // Adaptive resolution: if the GPU holds frames back for a second, render fewer pixels; step back up when frames keep
+  // the display's pace. Frames where the JS took most of the time are not counted: fewer pixels would not speed them
+  // up, only blur the picture. A single hitch (a big spell's impact frame, a shader link) is not counted either.
+  let dpr = MAX_DPR, slowFor = 0, fastFor = 0, lastJs = 0;
+  // After a step up that had to be taken back, wait longer before the next try: 3 s, 6 s, 12 s, up to a minute.
+  let raiseWait = 3, raisedAt = -1;
   // Test hook: hold the render resolution fixed so a performance harness compares like with like.
   let pinnedDpr: number | null = null;
   const pinResolution = (r: number | null): void => {
@@ -482,8 +510,18 @@ async function main(): Promise<void> {
   };
   const adaptResolution = (raw: number): void => {
     if (document.hidden || pinnedDpr !== null) return;
-    if (raw > 1 / 52) { slowFor += raw; fastFor = 0; } else if (raw < 1 / 75) { fastFor += raw; slowFor = 0; } else { slowFor = fastFor = 0; }
-    const next = slowFor > 1 ? Math.max(0.7, dpr - 0.15) : fastFor > 4 ? Math.min(MAX_DPR, dpr + 0.1) : dpr;
+    const gpuBound = lastJs < raw * 0.6;
+    if (raw > 1 / 52 && raw < 0.25 && gpuBound) { slowFor += raw; fastFor = 0; } else if (raw <= 1 / 52) { fastFor += raw; slowFor = 0; } else { slowFor = 0; fastFor = 0; }
+    let next = dpr;
+    if (slowFor > 1) {
+      next = Math.max(0.7, dpr - 0.15);
+      // The step up this drop follows did not hold: back off before trying again.
+      if (raisedAt >= 0 && now - raisedAt < 6) raiseWait = Math.min(60, raiseWait * 2);
+      raisedAt = -1;
+    } else if (fastFor > raiseWait && dpr < MAX_DPR) {
+      next = Math.min(MAX_DPR, dpr + 0.1);
+      raisedAt = now;
+    }
     if (next !== dpr) {
       dpr = next; slowFor = fastFor = 0;
       renderer.setPixelRatio(dpr);
@@ -876,8 +914,13 @@ async function main(): Promise<void> {
     if ((frameCount++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
     bounce.update(now);
     chunks.draw();
+    // Matrices are brought up to date here once, then copied into the instanced batches; the render does not redo them.
+    scene.matrixWorldAutoUpdate = false;
+    scene.updateMatrixWorld();
+    instancer.sync();
     post.composer.render(dt);
     input.endFrame();
+    lastJs = (performance.now() - tMs) / 1000;
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

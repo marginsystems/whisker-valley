@@ -398,6 +398,11 @@ export class Spells {
     this.fx.shake(charge * 0.045);
   }
 
+  /** Objects a spell adds to the scene as they are, for a warm-up render with shadows (their shadow programs). */
+  warmObjects(): THREE.Object3D[] {
+    return [this.meteorRock.clone()];
+  }
+
   /**
    * One of each material a spell makes on the fly, so the loading warm-up compiles and draws their
    * programs; otherwise the first cast of a spell links a shader mid-frame.
