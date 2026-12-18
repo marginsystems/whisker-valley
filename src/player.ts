@@ -107,6 +107,12 @@ export class Player {
     const s = HEIGHT / Math.max(0.01, box.max.y - box.min.y);
     this.model.scale.setScalar(s);
     this.model.position.y = -box.min.y * s;
+    // The model ships its two lower levels of detail (LOD1 9k and LOD2 3k triangles) next to the full body, all on
+    // the same skeleton. The hero is always near the camera, so only the full body is ever wanted; the other two
+    // were skinned, shaded and drawn into the shadow map inside it every frame.
+    this.model.traverse((o) => {
+      if (/^Character_LOD\d+$/.test(o.name) || (o instanceof THREE.Mesh && /^Character_LOD\d+_/.test(o.name))) o.visible = false;
+    });
     this.model.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.castShadow = true;

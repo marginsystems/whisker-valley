@@ -92,6 +92,19 @@ const VERT = /* glsl */ `
     float fade = (1.0 - smoothstep(uTile * 0.22, uTile * 0.49, dist));
     if (uInner > 0.0) fade *= smoothstep(uInner * 0.45, uInner, dist);
     float keep = step(fract(rnd.w * 7.31) * 0.9 + 0.05, hd.g);
+    // Skip the rest for blades that draw nothing: a zero-size blade (faded out or not kept here collapses to a
+    // point), or one whose whole reach (4 m around its middle; the tallest flower reaches under 2.5 m from its root)
+    // is outside the view. The tile wraps all the way around the camera, so that is most of them. Every vertex of a
+    // skipped blade goes to the same point outside the view, so it rasterises nothing, as before.
+    if (fade * keep <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    if (projectionMatrix[2][3] != 0.0) {
+      vec3 c = (viewMatrix * vec4(world.x, hd.r + 1.0, world.y, 1.0)).xyz;
+      const float R = 4.0;
+      float sx = projectionMatrix[0][0], sy = projectionMatrix[1][1];
+      if (c.z > R
+        || (sx * abs(c.x) + c.z) * inversesqrt(sx * sx + 1.0) > R
+        || (sy * abs(c.y) + c.z) * inversesqrt(sy * sy + 1.0) > R) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    }
     float clump = gNoise(world * 0.3) * 0.6 + gNoise(world * 1.9) * 0.4;
     float field = gNoise(world * 0.04 + 3.0);
     vTint = vec3(1.0);
