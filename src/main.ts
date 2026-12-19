@@ -278,7 +278,7 @@ async function main(): Promise<void> {
   const hintSky = $('hint-sky'), hintSound = $('hint-sound');
   let playing = false;
   let handMode = false;
-  let startingCamera = false;
+  let startingCamera: AbortController | null = null;
   const syncSoundHint = (): void => {
     hintSound.classList.toggle('muted', sfx.muted);
     hintSound.innerHTML = sfx.muted ? '<b>M</b> muted' : '<b>M</b> sound';
@@ -308,26 +308,35 @@ async function main(): Promise<void> {
     sfx.chime();
     if (withHand && !tracker.running) {
       if (startingCamera) return;
-      startingCamera = true;
-      status.textContent = 'Opening webcam & loading hand tracker…';
+      const attempt = startingCamera = new AbortController();
       status.classList.add('show');
       try {
-        await tracker.start();
+        await tracker.start(attempt.signal, message => { status.textContent = message; });
+        if (attempt.signal.aborted) return;
         handMode = true;
         status.classList.remove('show');
         camWrap.classList.toggle('off', !showCam);
         if (!player.firstPerson) player.toggleView();
       } catch (e) {
         handMode = false;
-        status.textContent = `Camera unavailable: ${e instanceof Error ? e.message : String(e)}. Mouse and keys still work.`;
-        status.classList.add('show');
+        if (attempt.signal.aborted) return;
+        status.textContent = e instanceof DOMException && e.name === 'TimeoutError'
+          ? 'Camera or hand tracker timed out. Try again or play with mouse and keys.'
+          : e instanceof DOMException && e.name === 'NotAllowedError'
+            ? 'Allow camera access and try again, or play with mouse and keys.'
+            : e instanceof Error ? e.message : 'Could not start hand tracking. Please try again.';
+        return;
       } finally {
-        startingCamera = false;
+        if (startingCamera === attempt) startingCamera = null;
       }
     } else if (withHand) {
       handMode = true;
       camWrap.classList.toggle('off', !showCam);
     } else {
+      startingCamera?.abort();
+      tracker.stop();
+      startingCamera = null;
+      status.classList.remove('show');
       handMode = false;
       camWrap.classList.add('off');
     }

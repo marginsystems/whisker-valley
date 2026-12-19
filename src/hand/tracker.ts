@@ -1,3 +1,4 @@
+import { download, waitFor } from './startup.ts';
 import { FilesetResolver, HandLandmarker, type NormalizedLandmark, type Landmark } from '@mediapipe/tasks-vision';
 
 /**
@@ -77,7 +78,6 @@ export class HandTracker {
   private landmarker: HandLandmarker | null = null;
   private lastVideoTime = -1;
   private lastInfer = -1e9;
-  private opening: Promise<void> | null = null;
   private listeners: ((f: HandFrame | null) => void)[] = [];
   /**
    * MediaPipe's handedness label for the hand we follow. It labels hands as if
@@ -137,42 +137,76 @@ export class HandTracker {
 
   onFrame(fn: (f: HandFrame | null) => void): void { this.listeners.push(fn); }
 
-  /** Overlapping calls (e.g. a second click while the model loads) share one attempt. */
-  start(): Promise<void> {
-    if (!this.opening) this.opening = this.open().finally(() => { this.opening = null; });
-    return this.opening;
-  }
-
-  private async open(): Promise<void> {
-    // 320x240 @ 30fps gives MediaPipe full landmark accuracy while slashing main-thread video/GPU cost by ~70%!
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user', frameRate: { ideal: 30 } },
-      audio: false,
-    });
+  async start(cancel: AbortSignal, report: (message: string) => void): Promise<void> {
+    const pending = new AbortController();
+    const signal = AbortSignal.any([cancel, pending.signal]);
+    const stop = (stream: MediaStream) => stream.getTracks().forEach(track => track.stop());
+    let stream: MediaStream | undefined;
+    let binary: string | undefined;
     try {
+      report('Downloading hand tracker…');
+      const fileset = await FilesetResolver.forVisionTasks(new URL('mediapipe/wasm', document.baseURI).href);
+      const retry = () => report('Retrying hand tracker download…');
+      const [wasm, model] = await Promise.all([
+        download(fileset.wasmBinaryPath, signal, retry),
+        download(MODEL_URL, signal, retry),
+      ]);
+      signal.throwIfAborted();
+      binary = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
+      fileset.wasmBinaryPath = binary;
+
+      report('Opening webcam… Allow camera access if prompted.');
+      stream = await waitFor(navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user', frameRate: { ideal: 30 } },
+        audio: false,
+      }), AbortSignal.any([signal, AbortSignal.timeout(60000)]), stop);
       this.video.srcObject = stream;
-      await this.video.play();
-      const fileset = await FilesetResolver.forVisionTasks(new URL('mediapipe/wasm', document.baseURI).href.replace(/\/$/, ''));
-      const options = (delegate: 'GPU' | 'CPU') => ({
-        baseOptions: { modelAssetPath: MODEL_URL, delegate },
-        runningMode: 'VIDEO' as const,
+      report('Waiting for video…');
+      await waitFor(this.video.play(), AbortSignal.any([signal, AbortSignal.timeout(12000)]));
+
+      report('Starting hand tracker…');
+      const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate },
+        runningMode: 'VIDEO',
         numHands: 2,
         minHandDetectionConfidence: 0.48,
         minHandPresenceConfidence: 0.35,
-        minTrackingConfidence: 0.32, // low thresholds keep hold of a hand through motion blur
+        minTrackingConfidence: 0.32,
       });
-      try {
-        this.landmarker = await HandLandmarker.createFromOptions(fileset, options('GPU'));
-      } catch {
-        this.landmarker = await HandLandmarker.createFromOptions(fileset, options('CPU'));
-      }
-    } catch (e) {
-      // Release the camera so a retry does not leak this stream.
-      stream.getTracks().forEach((t) => t.stop());
-      this.video.srcObject = null;
-      throw e;
+      const init = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
+      const tracker = create('GPU').catch(() => {
+        init.throwIfAborted();
+        return create('CPU');
+      });
+      this.landmarker = await waitFor(tracker, init, late => late.close());
+      this.running = true;
+    } catch (error) {
+      if (stream) stop(stream);
+      if (stream && this.video.srcObject === stream) this.video.srcObject = null;
+      throw error;
+    } finally {
+      pending.abort();
+      if (binary) URL.revokeObjectURL(binary);
     }
-    this.running = true;
+  }
+
+  stop(): void {
+    if (!this.running) return;
+    this.running = false;
+    const stream = this.video.srcObject;
+    if (stream instanceof MediaStream) stream.getTracks().forEach(track => track.stop());
+    this.video.srcObject = null;
+    this.landmarker?.close();
+    this.landmarker = null;
+    this.lastVideoTime = -1;
+    this.lastSeen = this.otherSeen = this.lastInfer = -1e9;
+    this.otherHandVisible = false;
+    this.other = null;
+    this.filter.reset();
+    this.worldFilter.reset();
+    this.otherFilter.reset();
+    this.otherWorldFilter.reset();
+    this.inject(null);
   }
 
   /** Feed synthetic landmarks (tests and the debug hook). */
