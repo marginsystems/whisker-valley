@@ -63,7 +63,7 @@ const FRAG = /* glsl */ `
     vec3 col = mix(uDeep, uShallow, shallow);
     col *= 0.85 + 0.3 * h;
     // Physical Fresnel sky reflection at grazing angles.
-    float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.6);
+    float fres = pow(max(1.0 - max(dot(n, viewDir), 0.0), 0.0), 3.6);
     col = mix(col, uSky, clamp(fres * 0.78 + 0.09, 0.0, 1.0));
     // Crisp sparkling sun glints + broad liquid water sheen!
     vec3 r = reflect(-uSunDir, n);
