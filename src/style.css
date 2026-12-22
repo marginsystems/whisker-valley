@@ -41,9 +41,10 @@ html, body {
   transition: opacity var(--spring-dur) var(--spring-soft);
 }
 
+/* The arcade docks its own button in the top-left 46 px of a full-page game, so the spells start below it. */
 #spellbar {
   position: absolute;
-  top: 16px;
+  top: 50px;
   left: 18px;
   display: flex;
   gap: 10px;
@@ -55,8 +56,8 @@ html, body {
   height: 58px;
   border-radius: 50%;
   background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.20), rgba(36, 28, 66, 0.44) 48%, rgba(12, 9, 26, 0.68));
-  border: 1.5px solid rgba(255, 245, 224, 0.34);
-  box-shadow: 0 8px 24px rgba(6, 4, 16, 0.42), inset 0 1px 1px rgba(255, 255, 255, 0.38), inset 0 -6px 14px rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--hair);
+  box-shadow: 0 8px 24px rgba(6, 4, 16, 0.42), inset 0 -6px 14px rgba(0, 0, 0, 0.25);
   backdrop-filter: blur(18px) saturate(1.75);
   -webkit-backdrop-filter: blur(18px) saturate(1.75);
   display: grid;
@@ -67,16 +68,15 @@ html, body {
 
 #planet-pill {
   position: absolute;
-  top: 102px;
+  top: 138px;
   left: 18px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(16, 12, 34, 0.56));
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 6px 20px rgba(4, 2, 14, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: var(--glass);
+  box-shadow: 0 6px 20px rgba(4, 2, 14, 0.3);
   backdrop-filter: blur(18px) saturate(1.75);
   -webkit-backdrop-filter: blur(18px) saturate(1.75);
   font-size: 10px;
@@ -102,7 +102,6 @@ html, body {
 
 .spell.primed {
   transform: translateY(-2px) scale(1.09);
-  border-color: currentColor;
   box-shadow: 0 0 22px -2px currentColor, 0 6px 18px rgba(6, 4, 16, 0.5);
 }
 .spell.primed .ring {
@@ -124,7 +123,6 @@ html, body {
   font-weight: 700;
   color: #fff;
   background: rgba(16, 12, 32, 0.88);
-  border: 1px solid rgba(255, 232, 184, 0.35);
 }
 .spell .name {
   position: absolute;
@@ -144,11 +142,10 @@ html, body {
   inset: 0;
   border-radius: 50%;
   background: rgba(8, 6, 16, 0.62);
-  transform-origin: bottom;
-  transform: scaleY(0);
+  clip-path: inset(100% 0 0 0);
   pointer-events: none;
 }
-.spell.cast { transform: scale(1.18); border-color: #fff; box-shadow: 0 0 32px 0 currentColor; }
+.spell.cast { transform: scale(1.18); box-shadow: 0 0 32px 0 currentColor; }
 .spell.cast svg { transform: scale(1.22) rotate(-8deg); }
 
 #reticle {
@@ -193,7 +190,7 @@ html, body {
 
 #boss-bar {
   position: absolute;
-  top: 58px;
+  top: 138px;
   left: 50%;
   transform: translateX(-50%) translateY(-18px) scale(0.95);
   display: flex;
@@ -201,17 +198,16 @@ html, body {
   align-items: center;
   gap: 6px;
   padding: 8px 18px 10px;
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(16, 11, 28, 0.62));
+  border-radius: 10px;
+  background: var(--glass-strong);
   backdrop-filter: blur(18px) saturate(1.75);
   -webkit-backdrop-filter: blur(18px) saturate(1.75);
-  border: 1px solid rgba(255, 188, 92, 0.42);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 0 24px rgba(255, 130, 36, 0.16);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.36);
   opacity: 0;
   transition: opacity 320ms ease, transform var(--spring-dur) var(--spring);
 }
 #boss-bar.on { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-#boss-bar.hit { transform: translateX(-50%) translateY(0) scale(1.06); border-color: #ffe08a; }
+#boss-bar.hit { transform: translateX(-50%) translateY(0) scale(1.06); }
 .boss-title {
   font-size: 10px;
   font-weight: 800;
@@ -227,7 +223,7 @@ html, body {
   display: block;
   width: 34px;
   height: 7px;
-  border-radius: 999px;
+  border-radius: 3px;
   background: rgba(255, 255, 255, 0.14);
   transition: background 240ms ease, box-shadow 240ms ease, transform 240ms var(--spring);
 }
@@ -241,12 +237,11 @@ html, body {
   left: 50%;
   top: calc(50% + 36px);
   transform: translateX(-50%) translateY(4px);
-  padding: 4px 11px;
-  border-radius: 999px;
+  padding: 5px 10px;
+  border-radius: 7px;
   background: rgba(14, 10, 28, 0.62);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -282,12 +277,11 @@ html, body {
   display: flex;
   align-items: baseline;
   gap: 7px;
-  padding: 6px 13px;
-  border-radius: 999px;
+  padding: 6px 12px;
+  border-radius: 8px;
   background: rgba(16, 12, 32, 0.58);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 224, 102, 0.35);
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
   opacity: 0;
   transform: translateY(-6px) scale(0.9);
@@ -308,6 +302,48 @@ html, body {
   color: rgba(255, 248, 232, 0.85);
 }
 
+#combo i { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+#combo .best { color: var(--ink-dim); transition: opacity 260ms ease; }
+#combo .best:empty { display: none; }
+#combo .new {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 2px;
+  color: #ffe066;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transform: translateY(-5px);
+  transition: opacity 260ms ease, transform var(--spring-dur) var(--spring);
+}
+#combo.record .new { opacity: 1; transform: none; }
+#combo.record .best { opacity: 0.4; }
+
+/* One tip at a time for a first visit. */
+#coach {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 7px 12px 7px 7px;
+  border-radius: 9px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  transition: opacity 260ms ease, transform var(--spring-dur) var(--spring);
+}
+/* Hand play has the webcam in the bottom-left corner and the joystick in the bottom-right: sit above and between. */
+#hud.hand #coach { left: 72%; bottom: 152px; }
+#coach.on { opacity: 1; transform: translate(-50%, 0); }
+#coach b { padding: 5px 9px; border-radius: 6px; background: rgba(255, 255, 255, 0.13); color: #ffe699; white-space: nowrap; }
+
 #hints {
   position: absolute;
   top: 18px;
@@ -319,6 +355,7 @@ html, body {
 }
 #hints span { background: var(--glass); padding: 5px 8px; border-radius: 7px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: opacity 220ms ease, color 220ms ease; }
 #hints span.muted { opacity: 0.55; color: #ff9f87; }
+#hud:not(.hand) .hand-only { display: none; }
 #hints b { color: var(--ink); margin-right: 3px; }
 
 #cam-wrap {
@@ -421,15 +458,14 @@ html, body {
 #menu .title-kicker {
   display: inline-block;
   margin-bottom: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
+  padding: 5px 9px;
+  border-radius: 6px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: #ffe699;
   background: rgba(16, 12, 34, 0.56);
-  border: 1px solid rgba(255, 224, 102, 0.34);
   backdrop-filter: blur(8px);
 }
 #menu h1 {
@@ -471,7 +507,7 @@ html, body {
 #menu button:hover { background: rgba(34, 26, 68, 0.78); transform: translateY(-2px); }
 #menu button:active { transform: scale(0.97); }
 #menu button.primary {
-  border-color: rgba(175, 224, 255, 0.55);
+  border-color: rgba(255, 255, 255, 0.16);
   background: linear-gradient(135deg, rgba(132, 92, 255, 0.94), rgba(66, 168, 255, 0.94));
   box-shadow: 0 8px 26px rgba(82, 130, 255, 0.42);
 }
@@ -482,7 +518,7 @@ html, body {
   background: rgba(16, 12, 32, 0.44);
   color: rgba(244, 239, 255, 0.84);
 }
-#menu button:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
+#menu button:focus-visible { outline: none; background-color: rgba(64, 50, 120, 0.9); filter: brightness(1.25); }
 
 #menu .title-meta {
   display: flex;
@@ -692,7 +728,15 @@ kbd {
 
 @media (max-width: 640px) {
   #cam-wrap, #cam-wrap.size-m, #cam-wrap.size-l { width: 160px; }
-  .spell { width: 52px; height: 52px; }
+  #spellbar { left: 12px; gap: 8px; }
+  .spell { width: 42px; height: 42px; }
+  .spell svg { width: 22px; height: 22px; }
+  .spell .name { display: none; }
+  #planet-pill { top: 102px; left: 12px; }
+  #boss-bar { top: 142px; }
+  #combo { top: 8px; right: 12px; }
+  #combo .new { top: 9px; right: calc(100% + 8px); white-space: nowrap; }
+  #coach { bottom: 152px; font-size: 13px; }
   #hints { display: none; }
   #cast-name { font-size: 30px; }
 }

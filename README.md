@@ -24,9 +24,13 @@ Open http://localhost:8793, pick **Play with hand tracking**, and allow the came
 | Zenith | Hold a Peace sign ✌ to levitate & summon a blazing sun over a golden sigil, release to hurl | 5 / F / - (hold & release) |
 | Lightning | Horns sign 🤘 (index & pinky) and flick: branching chain lightning bolt | 6 / G / middle click |
 
-WASD to move, Shift to run, Space to jump, V switches first and third person (with stylized first-person wizard staff), R rebuilds the valley and fills the craters, M turns sound on.
+WASD or the arrow keys to move, Shift to run, Space to jump, V switches first and third person (with stylized first-person wizard staff), R rebuilds the valley and fills the craters, M turns sound on.
 
 Tracking follows only your right hand, so the other one can hold a mic. If your camera mirrors its own feed and it follows the wrong hand, press J to swap (remembered in the browser).
+
+## Score
+
+Every piece you break without a 2.4 second pause adds to one shatter chain. Your best chain is remembered in the browser, and on Open Web Arcade it goes to the leaderboard.
 
 ## Layout
 
@@ -34,6 +38,7 @@ Tracking follows only your right hand, so the other one can hold a mic. If your 
 - `src/spells.ts`: the four spells.
 - `src/slice.ts`: exact plane cutting. Triangles crossing the plane are clipped with every attribute interpolated, and each cut face gets a cap that glows and cools.
 - `src/chunks.ts`: everything breakable after it first breaks. Buildings are one mesh each, fixed until cut; a cut leaves the grounded stump standing and slides the loose part off; explosions carve a box out and shatter it; big pieces crumble when they land hard, then sink away. Every piece can be cut again.
+- `src/chain.ts`: the shatter chain, which is the score. `src/coach.ts`: the tips a first visit gets.
 - `src/destructibles.ts`: the props (barrels, crates, fences) and where they stand; their pieces become chunks.
 - `src/world/ground.ts`: craters. The terrain mesh, its colours, the grass field and a tiled physics collider are updated in place.
 - `src/world/`: the valley. `terrain.ts` (spawn rise, stream channel, paths, ground colour), `grass.ts` (instanced grass and flower drifts that wrap around the camera), `sky.ts` (painted sky dome, clouds, haze, far mountains, lights), `water.ts` (the stream), `nature.ts` and `scatter.ts` (Quaternius trees, bushes, flowers and rocks), `town.ts` (cottage, stone house, stone tower and well).
@@ -49,4 +54,4 @@ The path and riverbank use the colour and OpenGL normal maps from [Rocky Trail 0
 
 The grass shading follows SimonDev's [Quick_Grass](https://github.com/simondevyoutube/Quick_Grass) (MIT License, Copyright (c) 2023 simondevyoutube): curved multi-segment blades, normals rounded across the blade and blended toward the sky, wrap lighting, back-scatter, and view-space thickening of edge-on blades.
 
-The other 3D models in `public/assets` come from Movement Lab's kits: CC0 1.0 or made for that project (Quaternius rig and animations, MakeHuman clothing, ambientCG and Poly Haven sources). The trim atlas texture is CC0. Sound effects, the meadow ambience and the music in `public/assets/audio` were generated with the ElevenLabs sound effects and music APIs. If a sound effect fails to load, the game falls back to WebAudio synthesis; the ambience and music have no synthesized fallback and stay silent if their file fails to load.
+The other 3D models in `public/assets` come from Movement Lab's kits: CC0 1.0 or made for that project (`character.glb` slimmed by `tools/slim-character.mjs`; Quaternius rig and animations, MakeHuman clothing, ambientCG and Poly Haven sources). The trim atlas texture is CC0. Sound effects, the meadow ambience and the music in `public/assets/audio` were generated with the ElevenLabs sound effects and music APIs. If a sound effect fails to load, the game falls back to WebAudio synthesis; the ambience and music have no synthesized fallback and stay silent if their file fails to load.

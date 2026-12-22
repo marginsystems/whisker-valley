@@ -21,6 +21,8 @@ import { Player } from './player.ts';
 import { Input } from './input.ts';
 import { Spells } from './spells.ts';
 import { Hud } from './hud.ts';
+import { ShatterChain } from './chain.ts';
+import { Coach } from './coach.ts';
 import { Sfx } from './audio.ts';
 import { HandTracker, type HandFrame } from './hand/tracker.ts';
 import { GestureRecognizer, type GestureEvent, type SpellKind } from './hand/gestures.ts';
@@ -35,14 +37,24 @@ import { buildValleyBounceScene, resolveValleyBounceTheme } from './render/valle
 import { AutoInstancer } from './render/auto-instance.ts';
 import { createBounceWorker } from './render/bounce-worker.ts';
 
+declare global {
+  interface Window {
+    /** Open Web Arcade's score API, present only when the arcade hosts the game. */
+    OWA?: { score?: (value: number, opts?: { unit?: string; board?: string; checkpoint?: boolean }) => boolean };
+  }
+}
+
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 async function main(): Promise<void> {
   installUiSprings();
   const loadingBar = document.querySelector<HTMLElement>('#loading .bar i')!;
   const loadingMsg = document.querySelector<HTMLElement>('#loading .load-msg')!;
+  let barAt = 0;
   const progress = (k: number, msg?: string): void => {
-    loadingBar.style.width = `${Math.round(k * 100)}%`;
+    // Parts finish in any order: the bar only ever moves forward.
+    barAt = Math.max(barAt, k);
+    loadingBar.style.width = `${Math.round(barAt * 100)}%`;
     if (msg) loadingMsg.textContent = msg;
   };
 
@@ -62,17 +74,12 @@ async function main(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 1500);
   scene.add(camera);
 
-  const physics = new Physics();
-  await physics.init();
-  progress(0.12, 'Shaping the sunlit meadow…');
-
-  const terrain = buildTerrain();
-  scene.add(terrain.mesh);
-  const lighting = setupSky(scene, renderer);
-  progress(0.22, 'Carving ancient ruins & windmill…');
-
-  await loadTrimAtlas(renderer);
-  const kit = await loadKits({
+  // Everything big downloads side by side from the start; the world is built once it is all here. Each part's
+  // share of the bar is about its share of the bytes.
+  const CHARACTER_BYTES = 2_998_420;
+  const loaded = { kits: 0, nature: 0, character: 0 };
+  const showLoaded = (): void => progress(0.06 + 0.76 * (loaded.kits * 0.4 + loaded.nature * 0.35 + loaded.character * 0.25));
+  const kitsReady = loadTrimAtlas(renderer).then(() => loadKits({
     forest: 'assets/props/forest.glb',
     buildings: 'assets/props/gothic_buildings.glb',
     street: 'assets/props/gothic_street.glb',
@@ -84,9 +91,24 @@ async function main(): Promise<void> {
     chapel: 'assets/props/gothic_chapel.glb',
     monument: 'assets/props/monument.glb',
     gothic: 'assets/props/gothic.glb',
-  }, (d, t) => progress(0.22 + 0.34 * d / t));
-  progress(0.58, 'Planting wildflowers & forest…');
-  const nature = await loadNature(NATURE_MODELS, (d, t) => progress(0.58 + 0.18 * d / t));
+  }, (d, t) => { loaded.kits = d / t; showLoaded(); }));
+  const natureReady = loadNature(NATURE_MODELS, (d, t) => { loaded.nature = d / t; showLoaded(); });
+  const characterReady = Player.fetchModel((b) => { loaded.character = Math.min(1, b / CHARACTER_BYTES); showLoaded(); });
+  // A failure is reported where each one is awaited; without this the browser also logs it as unhandled.
+  for (const p of [kitsReady, natureReady, characterReady]) p.catch(() => {});
+
+  const physics = new Physics();
+  await physics.init();
+  progress(0, 'Shaping the sunlit meadow…');
+
+  const terrain = buildTerrain();
+  scene.add(terrain.mesh);
+  const lighting = setupSky(scene, renderer);
+  progress(0, 'Carving ancient ruins & windmill…');
+
+  const kit = await kitsReady;
+  progress(0, 'Planting wildflowers & forest…');
+  const nature = await natureReady;
 
   const town = buildTown(kit, terrain, physics);
   scene.add(town.group);
@@ -124,7 +146,7 @@ async function main(): Promise<void> {
 
   progress(0.86, 'Waking the meadow sheep…');
   const player = new Player(physics);
-  await player.load();
+  await player.load(characterReady);
   player.onBump = (pos, dir) => props.bumpNear(pos, dir, 1.75);
   scene.add(player.root);
   progress(0.96, 'Igniting arcane spells…');
@@ -132,8 +154,18 @@ async function main(): Promise<void> {
   const spells = new Spells(scene, physics, props, chunks, fx, sfx, kit, () => player.collider);
   spells.onCrater = (x, z, r, depth) => ground.addCrater(x, z, r, depth);
   spells.onSlash = (ax, az, bx, bz, w, d) => ground.addSlash(ax, az, bx, bz, w, d);
-  const hud = new Hud();
-  chunks.onBreak = (pieces) => hud.addBreak(pieces, now);
+  const BEST_KEY = 'wizard.bestChain';
+  let savedBest = 0;
+  try { savedBest = Math.max(0, Math.floor(Number(localStorage.getItem(BEST_KEY)) || 0)); } catch { /* storage blocked */ }
+  const chain = new ShatterChain(savedBest, (score, running) => {
+    if (score >= chain.best) try { localStorage.setItem(BEST_KEY, String(score)); } catch { /* ignore */ }
+    window.OWA?.score?.(score, { unit: 'pts', board: 'best-chain', checkpoint: running });
+  });
+  const hud = new Hud(chain);
+  const coach = new Coach();
+  // Only the player's own breaks count: rubble that settles behind the menu does not.
+  let counting = false;
+  chunks.onBreak = (pieces) => { if (counting) hud.addBreak(pieces, now); };
   chunks.onCollapse = (at, extent) => fx.shakeAt(at, camera.position, Math.min(0.65, extent * 0.085), 55);
   creatures.onEvent = (ev) => hud.banner(ev.banner, ev.colour);
   creatures.onPlayerLaunch = (vel, feather) => player.launch(vel, feather);
@@ -341,6 +373,9 @@ async function main(): Promise<void> {
       camWrap.classList.add('off');
     }
     playing = true;
+    // The mouse tips name keys a phone does not have.
+    if (handMode || !matchMedia('(pointer: coarse)').matches) coach.start(handMode);
+    hudEl.classList.toggle('hand', handMode);
     menu.classList.add('hidden');
     hudEl.classList.remove('hidden');
     input.lock();
@@ -435,6 +470,7 @@ async function main(): Promise<void> {
     spells.cast({ spell, origin, aim, target, camRight: right, camUp: up, screenDir, power, eye: camera.position.clone(), cut: cutThrough(at, screenDir) });
     creatures.onSpell(spell, origin, target, 10, player.position);
     hud.cast(spell, now);
+    coach.did(spell);
   };
 
   // Test hooks for headless checks and tuning.
@@ -915,6 +951,10 @@ async function main(): Promise<void> {
     hud.setPoseFeedback(readySpell, ringCharge, cue);
     overlay.otherHand = tracker.otherHandVisible;
     if (handMode && showCam) overlay.draw(handFrame, st, tMs, tracker.other, steer.mode, steer.anchor, steer.knob);
+    counting = playing;
+    if (playing && player.horizSpeed() > 2) coach.did('move');
+    if (chain.count >= 60) coach.did('chain');
+    coach.update(dt, playing);
     hud.update(now);
 
     fx.glow.setViewportHeight(renderer.domElement.height);

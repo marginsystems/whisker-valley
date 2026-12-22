@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { RAPIER, type Physics } from './physics.ts';
 import type { Input } from './input.ts';
 import { clamp, damp, Spring } from './util.ts';
@@ -100,19 +100,18 @@ export class Player {
 
   constructor(private physics: Physics) {}
 
-  async load(): Promise<void> {
-    const gltf = await new GLTFLoader().loadAsync('assets/character.glb');
+  /** Start the download before anything else is ready, then hand it to load(). tools/slim-character.mjs made the file. */
+  static fetchModel(onBytes?: (loaded: number) => void): Promise<GLTF> {
+    return new GLTFLoader().loadAsync('assets/character.glb', (e) => onBytes?.(e.loaded));
+  }
+
+  async load(model: Promise<GLTF>): Promise<void> {
+    const gltf = await model;
     this.model = gltf.scene;
     const box = new THREE.Box3().setFromObject(this.model, true);
     const s = HEIGHT / Math.max(0.01, box.max.y - box.min.y);
     this.model.scale.setScalar(s);
     this.model.position.y = -box.min.y * s;
-    // The model ships its two lower levels of detail (LOD1 9k and LOD2 3k triangles) next to the full body, all on
-    // the same skeleton. The hero is always near the camera, so only the full body is ever wanted; the other two
-    // were skinned, shaded and drawn into the shadow map inside it every frame.
-    this.model.traverse((o) => {
-      if (/^Character_LOD\d+$/.test(o.name) || (o instanceof THREE.Mesh && /^Character_LOD\d+_/.test(o.name))) o.visible = false;
-    });
     this.model.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.castShadow = true;
@@ -339,10 +338,10 @@ export class Player {
     const r = new THREE.Vector3(-f.z, 0, f.x);
     const wish = new THREE.Vector3();
     if (input) {
-      if (input.keys.has('KeyW')) wish.add(f);
-      if (input.keys.has('KeyS')) wish.sub(f);
-      if (input.keys.has('KeyD')) wish.add(r);
-      if (input.keys.has('KeyA')) wish.sub(r);
+      if (input.held('KeyW', 'ArrowUp')) wish.add(f);
+      if (input.held('KeyS', 'ArrowDown')) wish.sub(f);
+      if (input.held('KeyD', 'ArrowRight')) wish.add(r);
+      if (input.held('KeyA', 'ArrowLeft')) wish.sub(r);
       this.yaw += this.handLook.yaw * dt;
       this.pitch = clamp(this.pitch + this.handLook.pitch * dt, -1.25, 1.1);
       wish.addScaledVector(f, this.handMove.forward).addScaledVector(r, this.handMove.strafe);
@@ -352,7 +351,7 @@ export class Player {
     if (!moving) wish.set(0, 0, 0);
     else if (wish.lengthSq() > 1) wish.normalize();
     const run = input?.keys.has('ShiftLeft') || input?.keys.has('ShiftRight') || this.handMove.forward > 0.88;
-    const strafeInput = (input?.keys.has('KeyD') ? 1 : 0) - (input?.keys.has('KeyA') ? 1 : 0) + this.handMove.strafe;
+    const strafeInput = (input?.held('KeyD', 'ArrowRight') ? 1 : 0) - (input?.held('KeyA', 'ArrowLeft') ? 1 : 0) + this.handMove.strafe;
     this.strafeRoll = this.reducedMotion.matches ? 0 : damp(this.strafeRoll, -strafeInput * 0.022, 8, dt);
     const speed = this.levitating ? WALK * 1.15 : run ? RUN : WALK;
     const accel = this.grounded ? 14 : this.levitating ? 6 : 3.5;

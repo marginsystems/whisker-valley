@@ -1,5 +1,6 @@
 import type { SpellKind } from './hand/gestures.ts';
 import { SPELL_INFO } from './spells.ts';
+import { CHAIN_MIN, type ShatterChain } from './chain.ts';
 
 const ICONS: Record<SpellKind, string> = {
   cleave: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 25C11 13 19 7 28 5"/><path d="M9 27c6-9 12-14 19-17" opacity=".55"/></svg>',
@@ -19,8 +20,7 @@ export class Hud {
   private castName = document.getElementById('cast-name')!;
   private comboEl = document.getElementById('combo')!;
   private comboNum = this.comboEl.querySelector<HTMLElement>('.num')!;
-  private comboCount = 0;
-  private comboUntil = 0;
+  private comboBest = this.comboEl.querySelector<HTMLElement>('.best')!;
   /** Breaks land many times a frame in a big blast; the counter pops once per frame for all of them. */
   private comboPop = false;
   private crosshair = document.getElementById('crosshair')!;
@@ -38,7 +38,8 @@ export class Hud {
   private stickEl = document.getElementById('stick')!;
   private knob = this.stickEl.querySelector<HTMLElement>('.knob')!;
 
-  constructor() {
+  constructor(private chain: ShatterChain) {
+    this.setBest();
     const bar = document.getElementById('spellbar')!;
     bar.innerHTML = '';
     ORDER.forEach((k, i) => {
@@ -152,16 +153,20 @@ export class Hud {
 
   /** Increment the destruction chain counter when structures or props shatter! */
   addBreak(pieces: number, now: number): void {
-    if (now > this.comboUntil) this.comboCount = 0;
-    this.comboCount += pieces;
-    this.comboUntil = now + 2.4;
-    if (this.comboCount >= 4) this.comboPop = true;
+    if (this.chain.expired(now)) this.setBest();
+    this.chain.add(pieces, now);
+    if (this.chain.count >= CHAIN_MIN) this.comboPop = true;
+  }
+
+  private setBest(): void {
+    this.comboBest.textContent = this.chain.best > 0 ? `Best ${this.chain.best}` : '';
   }
 
   update(now: number): void {
     if (this.comboPop) {
       this.comboPop = false;
-      this.comboNum.textContent = `${this.comboCount}`;
+      this.comboNum.textContent = `${this.chain.count}`;
+      this.comboEl.classList.toggle('record', this.chain.isBest);
       this.comboEl.classList.add('on');
       this.comboEl.classList.remove('pop');
       void this.comboEl.offsetWidth;
@@ -169,11 +174,14 @@ export class Hud {
     }
     for (const s of this.slots.values()) {
       const k = Math.max(0, (s.until - now) / s.total);
-      s.cool.style.transform = `scaleY(${k})`;
+      // Drain the shade down the medallion; scaling the circle itself squashed it into an oval.
+      s.cool.style.clipPath = `inset(${((1 - k) * 100).toFixed(1)}% 0 0 0)`;
     }
-    if (this.comboCount > 0 && now > this.comboUntil) {
-      this.comboCount = 0;
+    const record = this.chain.isBest;
+    if (this.chain.update(now) >= CHAIN_MIN) {
       this.comboEl.classList.remove('on', 'pop');
+      // The readout is fading out: change the best line only once it is gone.
+      if (record) setTimeout(() => { this.setBest(); this.comboEl.classList.remove('record'); }, 600);
     }
   }
 }

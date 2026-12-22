@@ -29,10 +29,10 @@ export class Input {
 
   constructor(private canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
+      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
-      if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.cancelCut(); });
@@ -113,6 +113,8 @@ export class Input {
       r?.catch(() => { /* embedded or unfocused page: mouse look stays off */ });
     } catch { /* not available in this context */ }
   }
+
+  held(...codes: string[]): boolean { return codes.some((c) => this.keys.has(c)); }
 
   wasPressed(code: string): boolean { return this.pressed.has(code); }
 
