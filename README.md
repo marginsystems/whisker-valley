@@ -48,6 +48,10 @@ Every piece you break without a 2.4 second pause adds to one shatter chain. Your
 - `src/world/`: the valley. `terrain.ts` (spawn rise, stream channel, paths, ground colour), `grass.ts` (instanced grass and flower drifts that wrap around the camera), `sky.ts` (painted sky dome, clouds, haze, far mountains, lights), `water.ts` (the stream), `nature.ts` and `scatter.ts` (Quaternius trees, bushes, flowers and rocks), `town.ts` (cottage, stone house, stone tower and well).
 - `src/fx/`: particles, screen shake, hitstop, bloom and the impact pass.
 
+## Licence
+
+The code is under the [MIT licence](LICENSE). Third-party models, textures and other assets keep their own terms, listed in Credits below.
+
 ## Credits
 
 The hand model in `public/assets/models` is Google's [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) (float16, version 1), Apache License 2.0. It is the unchanged `hand_landmarker.task` file, renamed to `.bin` so game hosts that check file types accept it.
