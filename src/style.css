@@ -710,10 +710,10 @@ kbd {
 #loading .bar i {
   display: block;
   height: 100%;
-  width: 0%;
-  border-radius: 999px;
+  transform: scaleX(0);
+  transform-origin: left;
   background: linear-gradient(90deg, #b693ff, #8fd8ff 55%, #ffe066);
-  transition: width 360ms var(--spring-soft);
+  transition: transform 900ms var(--spring-soft);
 }
 #loading .load-msg {
   font-size: 12px;

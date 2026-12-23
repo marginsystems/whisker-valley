@@ -21,26 +21,29 @@ export class TouchControls {
   readonly stick = { x: 0, y: 0 };
   walking = false;
   looked = false;
-  private walkId = -1;
-  private lookId = -1;
+  // No finger is null, not -1: an iPhone gives touches negative ids.
+  private walkId: number | null = null;
+  private lookId: number | null = null;
   private fromX = 0;
   private fromY = 0;
   private lastX = 0;
   private lastY = 0;
+  private input: Input;
 
-  constructor(private input: Input, canvas: HTMLCanvasElement, stickEl: HTMLElement, buttons: HTMLElement, onTouch: () => void) {
+  constructor(input: Input, canvas: HTMLCanvasElement, stickEl: HTMLElement, buttons: HTMLElement, onTouch: () => void) {
+    this.input = input;
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch') return;
       onTouch();
       if (!input.touch) return;
-      if (e.clientX < innerWidth * WALK_SIDE && this.walkId < 0) {
+      if (e.clientX < innerWidth * WALK_SIDE && this.walkId === null) {
         this.walkId = e.pointerId;
         this.fromX = e.clientX;
         this.fromY = e.clientY;
         this.walking = true;
         stickEl.style.left = `${e.clientX}px`;
         stickEl.style.top = `${e.clientY}px`;
-      } else if (this.lookId < 0) {
+      } else if (this.lookId === null) {
         this.lookId = e.pointerId;
         this.lastX = e.clientX;
         this.lastY = e.clientY;
@@ -56,7 +59,7 @@ export class TouchControls {
         this.looked = true;
       }
     });
-    for (const type of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(type, (e) => this.lift(e.pointerId));
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(type, (e) => this.lift(e.pointerId));
     // Two quick taps would zoom the page.
     canvas.addEventListener('touchend', (e) => { if (input.touch) e.preventDefault(); }, { passive: false });
     for (const el of buttons.querySelectorAll<HTMLElement>('[data-spell]')) this.wire(el, el.dataset['spell']!);
@@ -77,10 +80,10 @@ export class TouchControls {
     this.stick.y = len ? (dy / len) * force : 0;
   }
 
-  private lift(id: number): void {
-    if (id < 0) return;
-    if (id === this.walkId) { this.walkId = -1; this.walking = false; this.stick.x = this.stick.y = 0; }
-    if (id === this.lookId) this.lookId = -1;
+  private lift(id: number | null): void {
+    if (id === null) return;
+    if (id === this.walkId) { this.walkId = null; this.walking = false; this.stick.x = this.stick.y = 0; }
+    if (id === this.lookId) this.lookId = null;
   }
 
   private hold(el: HTMLElement, id: number): void {
@@ -89,14 +92,14 @@ export class TouchControls {
 
   private wire(el: HTMLElement, spell: string): void {
     const { input } = this;
-    let id = -1, x = 0, y = 0;
+    let id: number | null = null, x = 0, y = 0;
     el.addEventListener('pointerdown', (e) => {
-      if (!input.touch || id >= 0) return;
+      if (!input.touch || id !== null) return;
       e.preventDefault();
       id = e.pointerId;
       x = e.clientX;
       y = e.clientY;
-      this.hold(el, id);
+      this.hold(el, e.pointerId);
       el.classList.add('held');
       if (spell === 'cleave') input.beginCut();
       else input.press(HELD_KEY[spell] ?? TAP_KEY[spell]!);
@@ -109,12 +112,13 @@ export class TouchControls {
     });
     const end = (e: PointerEvent): void => {
       if (e.pointerId !== id) return;
-      id = -1;
+      id = null;
       el.classList.remove('held');
       if (spell === 'cleave') { if (e.type === 'pointerup') input.endCut(); else input.cancelCut(); } else input.release(HELD_KEY[spell] ?? TAP_KEY[spell]!);
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 }

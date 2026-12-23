@@ -18,6 +18,7 @@ import { Destructibles, placeDestructibles } from './destructibles.ts';
 import { Chunks } from './chunks.ts';
 import { coolCuts } from './slice.ts';
 import { shareDownloads } from './downloads.ts';
+import { drawn } from './drawn.ts';
 import { Player } from './player.ts';
 import { Input } from './input.ts';
 import { TouchControls, touchFirst } from './touch.ts';
@@ -56,8 +57,13 @@ async function main(): Promise<void> {
   const progress = (k: number, msg?: string): void => {
     // Parts finish in any order: the bar only ever moves forward.
     barAt = Math.max(barAt, k);
-    loadingBar.style.width = `${Math.round(barAt * 100)}%`;
+    loadingBar.style.transform = `scaleX(${barAt})`;
     if (msg) loadingMsg.textContent = msg;
+  };
+  // Building the world keeps the page busy: let it draw the bar and the words before each part of that.
+  const step = (k: number, msg?: string): Promise<void> => {
+    progress(k, msg);
+    return drawn();
   };
 
   const canvas = $<HTMLCanvasElement>('game');
@@ -81,7 +87,7 @@ async function main(): Promise<void> {
   // share of the bar is about its share of the bytes.
   const CHARACTER_BYTES = 2_998_420;
   const loaded = { kits: 0, nature: 0, character: 0 };
-  const showLoaded = (): void => progress(0.06 + 0.76 * (loaded.kits * 0.4 + loaded.nature * 0.35 + loaded.character * 0.25));
+  const showLoaded = (): void => progress(0.04 + 0.46 * (loaded.kits * 0.4 + loaded.nature * 0.35 + loaded.character * 0.25));
   const kitsReady = loadTrimAtlas(renderer).then(() => loadKits({
     forest: 'assets/props/forest.glb',
     buildings: 'assets/props/gothic_buildings.glb',
@@ -102,19 +108,20 @@ async function main(): Promise<void> {
 
   const physics = new Physics();
   await physics.init();
-  progress(0, 'Shaping the sunlit meadow…');
+  await step(0, 'Shaping the sunlit meadow…');
 
   const terrain = buildTerrain();
   scene.add(terrain.mesh);
   const lighting = setupSky(scene, renderer);
-  progress(0, 'Carving ancient ruins & windmill…');
+  progress(0, 'Gathering stones & seeds…');
 
   const kit = await kitsReady;
-  progress(0, 'Planting wildflowers & forest…');
   const nature = await natureReady;
+  await step(0.52, 'Carving ancient ruins & windmill…');
 
   const town = buildTown(kit, terrain, physics);
   scene.add(town.group);
+  await step(0.56, 'Planting wildflowers & forest…');
   scene.add(scatterNature(nature, terrain, physics, town));
   commitGrass(terrain);
   // After the layout has cleared grass, so the ground remembers the post-layout grass baseline.
@@ -134,6 +141,7 @@ async function main(): Promise<void> {
   const monuments = buildMonuments();
   scene.add(monuments.group);
 
+  await step(0.6);
   const post = createPost(renderer, scene, camera);
   const fx = new Effects(scene, post, field);
   const sfx = new Sfx();
@@ -147,12 +155,12 @@ async function main(): Promise<void> {
   placeDestructibles(props, town.blocked);
   scene.add(props.group);
 
-  progress(0.86, 'Waking the meadow sheep…');
+  await step(0.64, 'Waking the meadow sheep…');
   const player = new Player(physics);
   await player.load(characterReady);
   player.onBump = (pos, dir) => props.bumpNear(pos, dir, 1.75);
   scene.add(player.root);
-  progress(0.96, 'Igniting arcane spells…');
+  await step(0.68, 'Igniting arcane spells…');
 
   const spells = new Spells(scene, physics, props, chunks, fx, sfx, kit, () => player.collider);
   spells.onCrater = (x, z, r, depth) => ground.addCrater(x, z, r, depth);
@@ -277,15 +285,25 @@ async function main(): Promise<void> {
   addEventListener('beforeunload', () => bounce.dispose());
 
   // Warm the shaders so the first spell, and the first break of each material, does not hitch.
-  renderer.compile(scene, camera);
+  // The scene is drawn into the composer's picture, which needs other programs than drawing to the screen does.
+  const compile = async (): Promise<void> => {
+    renderer.setRenderTarget(post.composer.readBuffer);
+    const linked = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    await Promise.race([linked, new Promise((r) => setTimeout(r, 20_000))]);
+  };
+  await step(0.72);
+  await compile();
+  await step(0.82);
   {
     const mats = new Set<THREE.Material>();
     const collect = (o: THREE.Object3D): void => o.traverse((m) => { if (m instanceof THREE.Mesh) for (const x of [m.material].flat()) mats.add(x); });
     for (const o of kit.values()) collect(o);
     if (town.windmillRotor) collect(town.windmillRotor);
     collect(creatures.group); // the stone guardian shatters into chunks too
-    chunks.prewarm(renderer, scene, camera, mats, () => post.composer.render(0), [...fx.warmMaterials(), ...spells.warmMaterials()]);
+    await chunks.prewarm(compile, scene, camera, mats, () => post.composer.render(0), [...fx.warmMaterials(), ...spells.warmMaterials()]);
   }
+  await step(0.94);
   // One frame with the shadow map drawn while the instanced parts' originals still draw themselves too, so their
   // own shadow programs exist before play (a part leaves its batch if the game ever swaps its material).
   // The meteor rock is drawn as it is, with a shadow; its shadow program used to get compiled in the title
@@ -340,6 +358,7 @@ async function main(): Promise<void> {
       try { document.exitPointerLock(); } catch { /* ignore */ }
     }
   };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) touch.reset(); });
   const withoutHand = touchFirst() ? 'play by touch' : 'play with mouse and keys';
   const begin = async (withHand: boolean): Promise<void> => {
     sfx.unlock();

@@ -163,7 +163,7 @@ export class Chunks {
    * Call once the scene is complete; `render` draws one frame (main and shadow passes).
    * `asIs` are other on-the-fly materials (blast effects) to warm as they are.
    */
-  prewarm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, materials: Iterable<THREE.Material>, render: () => void, asIs: THREE.Material[] = []): void {
+  async prewarm(compile: () => Promise<void>, scene: THREE.Scene, camera: THREE.Camera, materials: Iterable<THREE.Material>, render: () => void, asIs: THREE.Material[] = []): Promise<void> {
     const mats = new Set<THREE.Material>([freshCutMaterial(), restingCutMaterial(), ...asIs]);
     for (const m of materials) mats.add(shardMaterial(m));
     for (const b of this.blueprints) for (const p of b.parts) mats.add(shardMaterial(p.material));
@@ -185,7 +185,7 @@ export class Chunks {
     const batched = this.batches.warm(shardMats, geo, at);
     warm.add(...batched);
     scene.add(warm);
-    renderer.compile(scene, camera);
+    await compile();
     render();
     scene.remove(warm);
     for (const b of batched) (b as THREE.BatchedMesh).dispose();
