@@ -1,6 +1,8 @@
 import type { SpellKind } from './hand/gestures.ts';
 import { SPELL_INFO } from './spells.ts';
 import { CHAIN_MIN, type ShatterChain } from './chain.ts';
+import { uiSpring } from './util.ts';
+import { Words } from './words.ts';
 
 const ICONS: Record<SpellKind, string> = {
   cleave: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 25C11 13 19 7 28 5"/><path d="M9 27c6-9 12-14 19-17" opacity=".55"/></svg>',
@@ -27,11 +29,15 @@ export class Hud {
   private bossBar = document.getElementById('boss-bar')!;
   private bossPips = [...document.querySelectorAll<HTMLElement>('#boss-bar .boss-pips i')];
   private planetPill = document.getElementById('planet-pill')!;
+  private planetName = new Words(this.planetPill.querySelector('b')!);
+  private planetPull = new Words(this.planetPill.querySelector('span')!);
   private lastBossHp = -1;
   private chargeRing = document.getElementById('charge-ring')!;
   private chargeFill = this.chargeRing.querySelector<SVGCircleElement>('.fill')!;
   private gestureCue = document.getElementById('gesture-cue')!;
-  private nameTimer = 0;
+  private cueWords = new Words(this.gestureCue);
+  private said: HTMLElement | null = null;
+  private saidTimer = 0;
   private cutSvg = document.getElementById('cut-draw')!;
   private cutPaths = [...this.cutSvg.querySelectorAll('path')];
   private cutDots = [...this.cutSvg.querySelectorAll('circle')];
@@ -47,7 +53,7 @@ export class Hud {
       el.className = 'spell';
       el.dataset['spell'] = k;
       el.style.color = SPELL_INFO[k].colour;
-      el.innerHTML = `<span class="ring"></span>${ICONS[k]}<span class="key">${i + 1}</span><span class="name">${SPELL_INFO[k].name}</span><i class="cool"></i>`;
+      el.innerHTML = `${ICONS[k]}<span class="key">${i + 1}</span><span class="name">${SPELL_INFO[k].name}</span><i class="cool"></i>`;
       bar.appendChild(el);
       this.slots.set(k, { el, cool: el.querySelector('.cool')!, until: 0, total: 1 });
     });
@@ -73,11 +79,7 @@ export class Hud {
     void s.el.offsetWidth;
     s.el.classList.add('cast');
     setTimeout(() => s.el.classList.remove('cast'), 280);
-    this.castName.textContent = SPELL_INFO[k].name;
-    this.castName.style.setProperty('--glow', SPELL_INFO[k].colour);
-    this.castName.classList.add('show');
-    clearTimeout(this.nameTimer);
-    this.nameTimer = window.setTimeout(() => this.castName.classList.remove('show'), 720);
+    this.say(SPELL_INFO[k].name, SPELL_INFO[k].colour, 720);
     this.crosshair.classList.add('pulse');
     setTimeout(() => this.crosshair.classList.remove('pulse'), 140);
   }
@@ -95,7 +97,7 @@ export class Hud {
       this.chargeFill.style.strokeDashoffset = `${RING_CIRCUMFERENCE * (1 - Math.min(1, charge))}`;
     }
     if (cueText) {
-      if (this.gestureCue.textContent !== cueText) this.gestureCue.textContent = cueText;
+      this.cueWords.follow(cueText);
       this.gestureCue.style.color = readySpell ? SPELL_INFO[readySpell].colour : '#f4efff';
       this.gestureCue.classList.add('on');
     } else {
@@ -121,17 +123,36 @@ export class Hud {
   }
 
   /** Flash a short message where spell names appear. */
-  banner(text: string, colour = '#8fd8ff'): void {
-    this.castName.textContent = text;
-    this.castName.style.setProperty('--glow', colour);
-    this.castName.classList.add('show');
-    clearTimeout(this.nameTimer);
-    this.nameTimer = window.setTimeout(() => this.castName.classList.remove('show'), 1100);
+  banner(text: string, colour = '#8fd8ff'): void { this.say(text, colour, 1100); }
+
+  /** One big line in the middle. Each is its own element: a new one comes in while the one before it leaves. */
+  private say(text: string, colour: string, ms: number): void {
+    clearTimeout(this.saidTimer);
+    if (this.said?.textContent !== text) {
+      this.hush();
+      const el = this.said = document.createElement('b');
+      el.textContent = text;
+      el.style.setProperty('--glow', colour);
+      this.castName.append(el);
+      el.animate([{ opacity: 0, transform: 'translateY(16px) scale(0.92)' }, { opacity: 1, transform: 'none' }], uiSpring());
+    }
+    this.saidTimer = window.setTimeout(() => this.hush(), ms);
+  }
+
+  private hush(): void {
+    const el = this.said;
+    if (!el) return;
+    this.said = null;
+    const { opacity, transform } = getComputedStyle(el);
+    el.animate([{ opacity, transform }, { opacity: 0, transform: 'translateY(-12px) scale(0.96)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' })
+      .onfinish = () => el.remove();
   }
 
   /** Update the Liquid Glass planet indicator pill with an iOS-spring bounce! */
   setPlanet(name: string, grav: string, colour: string): void {
-    this.planetPill.innerHTML = `<i style="background:${colour};box-shadow:0 0 10px ${colour}"></i><b>${name}</b><span>${grav}</span>`;
+    this.planetPill.style.setProperty('--world', colour);
+    this.planetName.set(name);
+    this.planetPull.set(grav);
     this.planetPill.classList.remove('pop');
     void this.planetPill.offsetWidth;
     this.planetPill.classList.add('pop');

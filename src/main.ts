@@ -28,6 +28,7 @@ import { ShatterChain } from './chain.ts';
 import { Coach } from './coach.ts';
 import { Sfx } from './audio.ts';
 import { HandTracker, type HandFrame } from './hand/tracker.ts';
+import { startProblem } from './hand/startup.ts';
 import { GestureRecognizer, type GestureEvent, type SpellKind } from './hand/gestures.ts';
 import { CamOverlay } from './hand/overlay.ts';
 import { HandSteer } from './hand/steer.ts';
@@ -35,6 +36,8 @@ import { MagicHand } from './magic-hand.ts';
 import { FirstPersonStaff } from './fp-staff.ts';
 import { playGesture } from './hand/synthetic.ts';
 import { installUiSprings } from './util.ts';
+import { Words } from './words.ts';
+import { Segments } from './segments.ts';
 import { applyValleyBounce, createValleyBounceController, patchValleyMaterial } from './render/valley-bounce.ts';
 import { buildValleyBounceScene, resolveValleyBounceTheme } from './render/valley-bounce-scene.ts';
 import { AutoInstancer } from './render/auto-instance.ts';
@@ -49,16 +52,17 @@ declare global {
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
+const loadingWords = new Words(document.querySelector('#loading .load-msg')!);
+
 async function main(): Promise<void> {
   installUiSprings();
   const loadingBar = document.querySelector<HTMLElement>('#loading .bar i')!;
-  const loadingMsg = document.querySelector<HTMLElement>('#loading .load-msg')!;
   let barAt = 0;
   const progress = (k: number, msg?: string): void => {
     // Parts finish in any order: the bar only ever moves forward.
     barAt = Math.max(barAt, k);
     loadingBar.style.transform = `scaleX(${barAt})`;
-    if (msg) loadingMsg.textContent = msg;
+    if (msg) loadingWords.set(msg);
   };
   // Building the world keeps the page busy: let it draw the bar and the words before each part of that.
   const step = (k: number, msg?: string): Promise<void> => {
@@ -108,20 +112,20 @@ async function main(): Promise<void> {
 
   const physics = new Physics();
   await physics.init();
-  await step(0, 'Shaping the sunlit meadow…');
+  await step(0, 'Shaping the sunlit meadow');
 
   const terrain = buildTerrain();
   scene.add(terrain.mesh);
   const lighting = setupSky(scene, renderer);
-  progress(0, 'Gathering stones & seeds…');
+  progress(0, 'Gathering stones and seeds');
 
   const kit = await kitsReady;
   const nature = await natureReady;
-  await step(0.52, 'Carving ancient ruins & windmill…');
+  await step(0.52, 'Carving ancient ruins');
 
   const town = buildTown(kit, terrain, physics);
   scene.add(town.group);
-  await step(0.56, 'Planting wildflowers & forest…');
+  await step(0.56, 'Planting the forest');
   scene.add(scatterNature(nature, terrain, physics, town));
   commitGrass(terrain);
   // After the layout has cleared grass, so the ground remembers the post-layout grass baseline.
@@ -155,12 +159,12 @@ async function main(): Promise<void> {
   placeDestructibles(props, town.blocked);
   scene.add(props.group);
 
-  await step(0.64, 'Waking the meadow sheep…');
+  await step(0.64, 'Waking the sheep');
   const player = new Player(physics);
   await player.load(characterReady);
   player.onBump = (pos, dir) => props.bumpNear(pos, dir, 1.75);
   scene.add(player.root);
-  await step(0.68, 'Igniting arcane spells…');
+  await step(0.68, 'Lighting the spells');
 
   const spells = new Spells(scene, physics, props, chunks, fx, sfx, kit, () => player.collider);
   spells.onCrater = (x, z, r, depth) => ground.addCrater(x, z, r, depth);
@@ -328,16 +332,16 @@ async function main(): Promise<void> {
   setTimeout(() => loading.remove(), 1050);
 
   // ---- menu ----------------------------------------------------------------
-  const menu = $('menu'), hudEl = $('hud'), camWrap = $('cam-wrap'), status = $('menu-status');
-  const hintSky = $('hint-sky'), hintSound = $('hint-sound');
+  const menu = $('menu'), hudEl = $('hud'), camWrap = $('cam-wrap');
+  const playHand = $<HTMLButtonElement>('play-hand'), playPlain = $<HTMLButtonElement>('play-mouse');
+  const restore = $<HTMLButtonElement>('restore'), restoreWords = new Words(restore);
+  const status = $('menu-status'), statusWords = new Words(status.querySelector('p')!, status);
+  const hintSky = new Words($('hint-sky')), hintSound = new Words($('hint-sound'));
+  const fingers = touchFirst();
+  const withoutHand = fingers ? 'play by touch' : 'play with mouse and keys';
   let playing = false;
   let handMode = false;
   let startingCamera: AbortController | null = null;
-  const syncSoundHint = (): void => {
-    hintSound.classList.toggle('muted', sfx.muted);
-    hintSound.innerHTML = sfx.muted ? '<b>M</b> muted' : '<b>M</b> sound';
-  };
-  syncSoundHint();
   // Camera inset size: H cycles small, medium, large, hidden (remembered).
   const CAM_SIZES = ['s', 'm', 'l', 'off'] as const;
   type CamSize = typeof CAM_SIZES[number];
@@ -350,73 +354,116 @@ async function main(): Promise<void> {
   };
   applyCamSize();
   camWrap.classList.add('off');
-  const openMenu = (): void => {
-    playing = false;
+
+  /** The menu or the game: the one that is not in use is out of reach too, for the keyboard and for clicks. */
+  const setPlaying = (on: boolean): void => {
+    playing = input.active = on;
+    for (const [el, shown] of [[menu, !on], [hudEl, on]] as const) {
+      el.classList.toggle('hidden', !shown);
+      el.inert = !shown;
+    }
+  };
+  /** The first button carries on with what was being played, the other one switches. Only renamed out of sight. */
+  const nameButtons = (paused: boolean): void => {
+    const hand = paused ? handMode : !fingers;
+    playHand.textContent = !paused ? 'Play with hand tracking' : hand ? 'Continue' : 'Switch to hand tracking';
+    playPlain.textContent = paused
+      ? !hand ? 'Continue' : fingers ? 'Switch to touch' : 'Switch to mouse & keys'
+      : fingers ? 'Play' : 'Play with mouse & keys';
+    const [first, second] = hand ? [playHand, playPlain] : [playPlain, playHand];
+    first.classList.add('primary');
+    second.classList.remove('primary');
+    second.before(first);
+    restore.hidden = !paused;
+  };
+  nameButtons(false);
+  /** What the hand waits for, under the buttons. `share` fills the bar while its files download. */
+  const say = (message: string, share?: number): void => {
+    statusWords.set(message);
+    status.classList.add('show');
+    status.classList.toggle('loading', share !== undefined);
+    if (share !== undefined) status.style.setProperty('--share', String(share));
+  };
+  const pause = (): void => {
+    nameButtons(true);
+    viewRow.show(player.firstPerson ? 'first' : 'third');
+    setPlaying(false);
     touch.reset();
-    menu.classList.remove('hidden');
+    (handMode ? playHand : playPlain).focus({ preventScroll: true });
     if (document.pointerLockElement) {
       try { document.exitPointerLock(); } catch { /* ignore */ }
     }
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) touch.reset(); });
-  const withoutHand = touchFirst() ? 'play by touch' : 'play with mouse and keys';
   const begin = async (withHand: boolean): Promise<void> => {
     sfx.unlock();
     sfx.chime();
     if (withHand && !tracker.running) {
       if (startingCamera) return;
       const attempt = startingCamera = new AbortController();
-      status.classList.add('show');
+      playHand.ariaBusy = 'true';
       try {
-        await tracker.start(attempt.signal, message => { status.textContent = message; });
+        await tracker.start(attempt.signal, say);
         if (attempt.signal.aborted) return;
-        handMode = true;
-        status.classList.remove('show');
-        camWrap.classList.toggle('off', !showCam);
         if (!player.firstPerson) player.toggleView();
       } catch (e) {
-        handMode = false;
-        if (attempt.signal.aborted) return;
-        status.textContent = e instanceof DOMException && e.name === 'TimeoutError'
-          ? `Camera or hand tracker timed out. Try again or ${withoutHand}.`
-          : e instanceof DOMException && e.name === 'NotAllowedError'
-            ? `Allow camera access and try again, or ${withoutHand}.`
-            : e instanceof Error ? e.message : 'Could not start hand tracking. Please try again.';
+        if (!attempt.signal.aborted) { console.warn('Hand tracking did not start:', e); say(startProblem(e, withoutHand)); }
         return;
       } finally {
-        if (startingCamera === attempt) startingCamera = null;
+        if (startingCamera === attempt || !startingCamera) { startingCamera = null; playHand.ariaBusy = null; }
       }
-    } else if (withHand) {
-      handMode = true;
-      camWrap.classList.toggle('off', !showCam);
-    } else {
+    } else if (!withHand) {
       startingCamera?.abort();
-      tracker.stop();
       startingCamera = null;
-      status.classList.remove('show');
-      handMode = false;
-      camWrap.classList.add('off');
+      tracker.stop();
     }
-    playing = true;
-    input.touch = !handMode && touchFirst();
+    handMode = withHand;
+    handAt = performance.now();
+    status.classList.remove('show');
+    camWrap.classList.toggle('off', !handMode || !showCam);
+    input.touch = !handMode && fingers;
     coach.start(handMode ? 'hand' : input.touch ? 'touch' : 'mouse');
     hudEl.classList.toggle('hand', handMode);
     hudEl.classList.toggle('touch', input.touch);
-    menu.classList.add('hidden');
-    hudEl.classList.remove('hidden');
+    setPlaying(true);
     if (!input.touch) input.lock();
   };
-  const handSeg = $('hand-seg');
+  tracker.onLost = () => {
+    if (!handMode) return;
+    pause();
+    say(`The camera went off. Turn it on and continue, or ${withoutHand}.`);
+  };
+  const handRow = new Segments($('hand-seg'), (v) => { tracker.setCastingHand(v === 'left' ? 'left' : 'right'); showHand(); });
   const showHand = (): void => {
-    const h = tracker.castingHand;
-    handSeg.dataset.hand = h;
-    overlay.hand = h;
-    for (const b of handSeg.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.hand === h));
+    overlay.hand = tracker.castingHand;
+    handRow.show(tracker.castingHand);
   };
   showHand();
-  for (const b of handSeg.querySelectorAll<HTMLButtonElement>('button')) {
-    b.addEventListener('click', () => { tracker.setCastingHand(b.dataset.hand === 'left' ? 'left' : 'right'); showHand(); });
-  }
+  const moodRow = new Segments($('mood-seg'), (v) => { lighting.setMood(v as SkyMood); showMood(v as SkyMood); syncBounceScene(); });
+  const showMood = (m: SkyMood): void => { moodRow.show(m); hintSky.set(m); };
+  showMood(lighting.mood);
+  const viewRow = new Segments($('view-seg'), (v) => { if ((v === 'first') !== player.firstPerson) player.toggleView(); });
+  viewRow.show(player.firstPerson ? 'first' : 'third');
+  const soundRow = new Segments($('sound-seg'), (v) => setMuted(v === 'off'));
+  const setMuted = (muted: boolean): void => {
+    if (sfx.muted !== muted) sfx.muted = muted;
+    soundRow.show(muted ? 'off' : 'on');
+    hintSound.set(muted ? 'muted' : 'sound');
+    $('hint-sound').parentElement!.classList.toggle('muted', muted);
+  };
+  setMuted(sfx.muted);
+  const restoreValley = (): void => {
+    ground.reset(); props.resetAll(); spells.cancelCarves(); chunks.rebuild(); creatures.reset(); windmillShattered = false;
+    sfx.chime(1.25);
+    fx.punch(0.22, 0.35, 0.12, 0.08, 0xb8eeff);
+  };
+  let restoredTimer = 0;
+  restore.addEventListener('click', () => {
+    restoreValley();
+    restoreWords.set('Valley restored');
+    clearTimeout(restoredTimer);
+    restoredTimer = window.setTimeout(() => restoreWords.set('Restore valley'), 1600);
+  });
   const controlsFold = $('controls-fold');
   const toggleControls = $('toggle-controls');
   toggleControls.addEventListener('click', () => {
@@ -425,30 +472,14 @@ async function main(): Promise<void> {
     controlsFold.setAttribute('aria-hidden', String(!open));
     toggleControls.setAttribute('aria-expanded', String(open));
   });
-  const moodPills = $('mood-pills');
-  const syncMoodPills = (m: SkyMood): void => {
-    for (const b of moodPills.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.mood === m));
-    hintSky.innerHTML = `<b>T</b> ${m}`;
-  };
-  for (const b of moodPills.querySelectorAll<HTMLButtonElement>('button')) {
-    b.addEventListener('click', () => {
-      const m = (b.dataset.mood as SkyMood) || 'meadow';
-      lighting.setMood(m);
-      syncMoodPills(m);
-      syncBounceScene();
-    });
-  }
-  $('play-hand').addEventListener('click', () => { void begin(true); });
-  $('play-mouse').addEventListener('click', () => { void begin(false); });
+  playHand.addEventListener('click', () => { void begin(true); });
+  playPlain.addEventListener('click', () => { void begin(false); });
   document.addEventListener('pointerlockchange', () => {
     // In hand tracking mode, losing pointer lock (e.g. OS popup) keeps hand casting active; Esc opens menu.
-    if (!document.pointerLockElement && playing && !handMode && !startingCamera) {
-      playing = false;
-      menu.classList.remove('hidden');
-    }
+    if (!document.pointerLockElement && playing && !handMode && !input.touch) pause();
   });
   addEventListener('keydown', (e) => {
-    if (e.code === 'Escape' && playing && !document.pointerLockElement) openMenu();
+    if (e.code === 'Escape' && playing && !document.pointerLockElement) pause();
   });
   canvas.addEventListener('click', () => { if (playing && !input.locked && !input.touch) input.lock(); });
   // A laptop with a touchscreen switches over the first time a finger plays.
@@ -458,13 +489,10 @@ async function main(): Promise<void> {
     hudEl.classList.add('touch');
     coach.start('touch');
   });
-  $('touch-menu').addEventListener('click', openMenu);
-  if (touchFirst()) {
-    menu.classList.add('touch');
-    $('play-mouse').textContent = 'Play';
-    $('play-mouse').classList.add('primary');
-    $('play-hand').classList.remove('primary');
-  }
+  $('touch-menu').addEventListener('click', pause);
+  menu.classList.toggle('touch', fingers);
+  hudEl.classList.toggle('fingers', fingers); // no keys: a Menu button instead, casting by hand too
+  menu.inert = false;
 
   // ---- casting -------------------------------------------------------------
   const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
@@ -518,7 +546,7 @@ async function main(): Promise<void> {
     cast: (k: SpellKind) => cast(k, { x: 1, y: 0.2 }, 0.5),
     gesture: (k: SpellKind) => playGesture(k, (f) => tracker.inject(f)),
     toggleView: () => player.toggleView(),
-    setMood: (m: SkyMood) => { lighting.setMood(m); syncMoodPills(m); syncBounceScene(); },
+    setMood: (m: SkyMood) => { lighting.setMood(m); showMood(m); syncBounceScene(); },
     setPlanet: (p: PlanetId) => applyPlanet(p, true),
     getBounceStats: () => bounce.stats(),
     getInstancerStats: () => instancer.stats(),
@@ -562,6 +590,8 @@ async function main(): Promise<void> {
   let stepDustTimer = 0;
   let splashTimer = 0;
   let portalCooldown = 0;
+  /** When a hand was last of use, ms: the casting hand was seen, or the other one was walking. */
+  let handAt = 0;
   let frameCount = 0;
   const aimCheckDir = new THREE.Vector3();
   const sunWorldTmp = new THREE.Vector3();
@@ -644,7 +674,7 @@ async function main(): Promise<void> {
       if (input.wasPressed('KeyV')) player.toggleView();
       if (input.wasPressed('KeyT')) {
         const next = lighting.cycleMood();
-        syncMoodPills(next);
+        showMood(next);
         syncBounceScene();
         sfx.chime(next === 'twilight' ? 0.82 : next === 'sunset' ? 1.05 : 1.2);
         const label = next === 'meadow' ? 'Sunlit Meadow' : next === 'sunset' ? 'Golden Sunset' : 'Enchanted Twilight';
@@ -652,14 +682,11 @@ async function main(): Promise<void> {
         hud.banner(label, col);
       }
       if (input.wasPressed('KeyR')) {
-        ground.reset(); props.resetAll(); spells.cancelCarves(); chunks.rebuild(); creatures.reset(); windmillShattered = false;
-        sfx.chime(1.25);
-        fx.punch(0.22, 0.35, 0.12, 0.08, 0xb8eeff);
+        restoreValley();
         hud.banner('Valley Restored', '#8fd8ff');
       }
       if (input.wasPressed('KeyM')) {
-        sfx.toggleMute();
-        syncSoundHint();
+        setMuted(!sfx.muted);
         hud.banner(sfx.muted ? 'Sound Muted' : 'Sound On', sfx.muted ? '#ff9f87' : '#8fd8ff');
       }
       if (input.wasPressed('KeyJ')) { tracker.swapHand(); pendingGestures.length = 0; showHand(); hud.banner(`${tracker.castingHand} hand`); }
@@ -975,6 +1002,9 @@ async function main(): Promise<void> {
       const tip = magicHand.tipWorld(8);
       fx.glow.spawn({ pos: tip, vel: randomInSphere(new THREE.Vector3(), 0.4), life: 0.3, size: 0.04, sizeEnd: 0, colour: sparkle, drag: 2 });
     }
+    if (handFrame || steer.mode === 'grab') handAt = tMs;
+    const noHand = playing && handMode && tMs - handAt > 2500;
+    const hand = tracker.castingHand;
     const cue = zenithCharge > 0.02
       ? 'Zenith · Release to Hurl Sun'
       : st.blackHoleCharge > 0.04
@@ -982,12 +1012,16 @@ async function main(): Promise<void> {
         : drawingCut
           ? 'Cleave · Drag Wide & Release'
           : spells.blackHolePos()
-            ? 'Black Hole Open · Force Push (🖐 / E) or Walk In to Warp!'
+            ? 'Black Hole · Push It or Walk In to Change Worlds'
             : portalDist < 19 && portalCooldown <= 0
-              ? 'Ancient Dimensional Stargate · Step Inside to Shift Worlds!'
+              ? 'Stargate · Step Inside to Change Worlds'
               : handMode && handFrame && st.readySpell
                 ? CUE_LABEL[st.readySpell]
-                : null;
+                : noHand
+                  ? tracker.otherHandVisible ? `Cast with your ${hand} hand, on the ${hand} side` : `Raise your ${hand} hand to the camera`
+                  : input.refusedAt && !input.touch && !handMode
+                    ? 'Click to look around'
+                    : null;
     const ringCharge = zenithCharge > 0.02 ? zenithCharge : st.blackHoleCharge > 0.04 ? st.blackHoleCharge : drawingCut ? 1 : (handMode && handFrame ? st.primeProgress : 0);
     hud.setPoseFeedback(readySpell, ringCharge, cue);
     overlay.otherHand = tracker.otherHandVisible;
@@ -996,7 +1030,7 @@ async function main(): Promise<void> {
     if (playing && player.horizSpeed() > 2) coach.did('move');
     if (touch.looked) coach.did('look');
     if (chain.count >= 60) coach.did('chain');
-    coach.update(dt, playing);
+    coach.update(dt, playing && !noHand);
     hud.update(now);
 
     fx.glow.setViewportHeight(renderer.domElement.height);
@@ -1019,6 +1053,11 @@ async function main(): Promise<void> {
 
 main().catch((e: unknown) => {
   console.error(e);
-  const l = document.getElementById('loading');
-  if (l) l.querySelector('span')!.textContent = `Could not start: ${e instanceof Error ? e.message : String(e)}`;
+  loadingWords.set(/webgl/i.test(String(e))
+    ? 'This browser cannot draw 3D right now. Turn on hardware acceleration or try another browser.'
+    : 'The valley did not load. Check your connection and try again.');
+  const again = document.querySelector<HTMLButtonElement>('#loading button')!;
+  again.addEventListener('click', () => location.reload());
+  again.inert = false;
+  document.getElementById('loading')!.classList.add('failed');
 });

@@ -16,6 +16,8 @@ export class Input {
   locked = false;
   /** Played by touch: looking around needs no pointer lock. */
   touch = false;
+  /** When the mouse was last asked for and refused: until it is given, looking around needs a click. */
+  refusedAt = 0;
   /** Live mouse-drawn Cleave cut in screen pixels (null unless holding & dragging LMB). */
   mouseCut: { from: { x: number; y: number }; to: { x: number; y: number } } | null = null;
 
@@ -28,11 +30,15 @@ export class Input {
   private drawing = false;
   private recentX: number[] = [];
   private recentY: number[] = [];
+  private playing = false;
+  private asks = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
-      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      if (e.repeat) return;
+      // Arrows and Space must never scroll the page around the game. On the menu Space presses the button in focus.
+      const button = e.target instanceof HTMLButtonElement && !this.playing;
+      if (e.code.startsWith('Arrow') || (e.code === 'Space' && !button) || (e.code === 'Tab' && this.playing)) e.preventDefault();
+      if (e.repeat || !this.playing) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
     });
@@ -63,8 +69,25 @@ export class Input {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) this.cancelCut();
+      if (this.locked) this.refusedAt = 0; else this.cancelCut();
     });
+    // Chrome refuses the mouse for a second after Esc, so Continue has to ask a few times.
+    document.addEventListener('pointerlockerror', () => {
+      if (this.asks > 0) setTimeout(() => this.ask(), 450);
+      else this.refusedAt ||= performance.now();
+    });
+  }
+
+  /** Keys and clicks count while playing, not on the menu. */
+  get active(): boolean { return this.playing; }
+  set active(on: boolean) {
+    this.playing = on;
+    this.asks = 0;
+    this.refusedAt = 0;
+    this.keys.clear();
+    this.pressed.clear();
+    this.clicks = [];
+    this.cancelCut();
   }
 
   /** Start aiming a Cleave cut: the mouse button or the Cleave button went down. */
@@ -122,10 +145,17 @@ export class Input {
   }
 
   lock(): void {
+    this.asks = 4;
+    this.ask();
+  }
+
+  private ask(): void {
+    if (this.locked || !this.playing) return;
+    this.asks--;
     try {
       const r = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-      r?.catch(() => { /* embedded or unfocused page: mouse look stays off */ });
-    } catch { /* not available in this context */ }
+      r?.catch(() => { /* pointerlockerror says so too, in every browser */ });
+    } catch { this.refusedAt ||= performance.now(); /* not available in this context */ }
   }
 
   look(dx: number, dy: number): void {

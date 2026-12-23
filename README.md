@@ -1,56 +1,67 @@
 # Wizard
 
-A wizard game you play with your hand. Raise your hand to the webcam and cast spells in a Three.js world. Hand tracking runs in the browser with Google's MediaPipe Hand Landmarker; physics is Rapier.
+A free browser game where you cast spells with your own hand. Your webcam follows your fingers: point and flick for a fireball, slam a fist for a meteor, pinch and drag to slice a stone tower in half. There is nothing to install and no controller, and a mouse or a touch screen works too.
 
-**[Play it in your browser](https://wizard.openwebarcade.com)** · [Open Web Arcade listing](https://openwebarcade.com/games/wizard)
+[![A wizard in a purple hat watches a storybook village blow apart](docs/wizard.jpg)](https://openwebarcade.com/games/wizard)
 
-Open Web Arcade also lists other [open-source Three.js games](https://openwebarcade.com/engine/three-js).
+**[Play Wizard in your browser](https://openwebarcade.com/games/wizard)** (or [full screen](https://wizard.openwebarcade.com))
 
-If you enjoy the game or find the code useful, please [star the repository](https://github.com/marginsystems/wizard-game): it helps other players and developers find it.
+It is built with Three.js, Rapier physics and Google's MediaPipe hand tracking. If you like it, [a star](https://github.com/marginsystems/wizard-game) helps other people find it.
 
-## Run it
+## Cast with your hand
+
+1. Pick **Play with hand tracking** and allow the camera.
+2. Raise your casting hand so that the camera sees all of it. It is the right hand unless you change it in the menu.
+3. Make a sign, hold it for a moment, then move. To walk, pinch and drag with your other hand.
+
+| Spell | With your hand | Mouse and keys | What it does |
+| --- | --- | --- | --- |
+| Cleave | Pinch 👌, drag a wide line in slow motion, let go | 1, or hold left click and drag | Cuts a building exactly where you drew |
+| Fireball | Point ☝, then flick forward | 2 or right click | Blasts through walls |
+| Force Push | Open palm 🖐, then push at the camera | 3 or E | Throws everything in front of you |
+| Meteor | Fist ✊, then slam it down | 4 or Q | Digs a crater |
+| Zenith | Hold a peace sign ✌, then let go | Hold 5 or F, then let go | Lifts you up under a small sun, then throws it |
+| Lightning | Horns 🤘, then flick | 6, G or middle click | Jumps from one target to the next |
+| Black Hole | Hold a thumbs up 👍 | 7 or B | Pulls things in. Push it or walk into it to change worlds |
+
+There are three worlds with their own gravity, sheep to shear, and a stone guardian that wakes up when you hit it.
+
+## Other controls
+
+- **Keys:** WASD or arrows to walk, Shift to run, Space to jump, V for first or third person, T for the sky, R to restore the valley, M for sound, Esc for the menu. With hand tracking, H changes the size of the webcam picture and J swaps the casting hand.
+- **Phone or tablet:** the left thumb walks, the right thumb looks around, and the spells are buttons. Hold the sun to charge Zenith. Hold the blade and drag to draw a cut.
+- **Score:** every piece you break without a pause of 2.4 seconds adds to one chain. Your longest chain is your score, and on Open Web Arcade it goes on the leaderboard.
+
+## Your camera
+
+The hand tracking runs on your own device. The game does not record, save or send the picture.
+
+MediaPipe, the library that finds the hand, reports usage figures such as timings to Google, without pictures. Open Web Arcade blocks that. A copy you host yourself sends them unless you block `odml.pa.googleapis.com`.
+
+If the game follows the wrong hand, your camera mirrors its own picture: press J to swap.
+
+## Run it yourself
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:8793, pick **Play with hand tracking**, and allow the camera.
+Open http://localhost:8793. A browser only gives a page the camera on `localhost` or over `https`. `npm test` runs the tests, `npm run build` writes the game to `dist/`, and [perf/](perf/README.md) measures the frame rate and photographs every screen.
 
-## Spells
+## How it is made
 
-| Spell | Gesture | Key |
-| --- | --- | --- |
-| Cleave | Pinch & drag a line in time-slow, release to slice (or fast open-hand chop) | 1 / hold & drag left click |
-| Fireball | Point an index finger and flick forward: blasts through walls | 2 / right click |
-| Force Push | Push an open palm at the camera: telekinetic shockwave | 3 / E |
-| Meteor | Make a fist and slam it down: digs a crater, throws everything around | 4 / Q |
-| Zenith | Hold a Peace sign ✌ to levitate & summon a blazing sun over a golden sigil, release to hurl | 5 / F / - (hold & release) |
-| Lightning | Horns sign 🤘 (index & pinky) and flick: branching chain lightning bolt | 6 / G / middle click |
-
-WASD or the arrow keys to move, Shift to run, Space to jump, V switches first and third person (with stylized first-person wizard staff), R rebuilds the valley and fills the craters, M turns sound on.
-
-On a phone or tablet the left thumb walks, the right thumb looks around, and the spell medallions are buttons: hold Zenith to charge it, and hold Cleave and drag to draw the cut.
-
-Tracking follows only your right hand, so the other one can hold a mic. If your camera mirrors its own feed and it follows the wrong hand, press J to swap (remembered in the browser).
-
-## Score
-
-Every piece you break without a 2.4 second pause adds to one shatter chain. Your best chain is remembered in the browser, and on Open Web Arcade it goes to the leaderboard.
-
-## Layout
-
-- `src/hand/`: webcam tracking (`tracker.ts`), gesture rules (`gestures.ts`), the webcam inset, and a synthetic hand for testing (`window.__wizard.gesture('cleave')`).
-- `src/spells.ts`: the four spells.
-- `src/slice.ts`: exact plane cutting. Triangles crossing the plane are clipped with every attribute interpolated, and each cut face gets a cap that glows and cools.
-- `src/chunks.ts`: everything breakable after it first breaks. Buildings are one mesh each, fixed until cut; a cut leaves the grounded stump standing and slides the loose part off; explosions carve a box out and shatter it; big pieces crumble when they land hard, then sink away. Every piece can be cut again.
-- `src/touch.ts`: the thumb stick, thumb look and spell buttons for phones and tablets.
+- `src/hand/`: `tracker.ts` finds both hands in the webcam picture, `gestures.ts` turns the casting hand into spells, `steer.ts` turns the other one into walking, `startup.ts` downloads the tracker and says what went wrong, and `synthetic.ts` is a pretend hand for tests (`window.__wizard.gesture('cleave')`).
+- `src/spells.ts`: the seven spells.
+- `src/slice.ts`: exact cutting. Triangles that cross the cut are clipped with every attribute interpolated, and each cut face gets a cap that glows and cools.
+- `src/chunks.ts`: everything after it first breaks. A building is one mesh, fixed until it is cut. A cut leaves the grounded part standing and slides the loose part off, explosions carve a box out and shatter it, and every piece can be cut again.
+- `src/destructibles.ts`: barrels, crates and fences, and where they stand.
+- `src/chain.ts`: the chain, which is the score. `src/coach.ts`: the tips of a first visit.
+- `src/touch.ts`: the thumb stick, looking around and the spell buttons on a phone.
+- `src/words.ts` and `src/segments.ts`: words that change without a jump, and the menu's choices.
 - `src/downloads.ts`: loads each model and picture once, however many things use it.
-- `src/chain.ts`: the shatter chain, which is the score. `src/coach.ts`: the tips a first visit gets.
-- `src/destructibles.ts`: the props (barrels, crates, fences) and where they stand; their pieces become chunks.
-- `src/world/ground.ts`: craters. The terrain mesh, its colours, the grass field and a tiled physics collider are updated in place.
-- `src/world/`: the valley. `terrain.ts` (spawn rise, stream channel, paths, ground colour), `grass.ts` (instanced grass and flower drifts that wrap around the camera), `sky.ts` (painted sky dome, clouds, haze, far mountains, lights), `water.ts` (the stream), `nature.ts` and `scatter.ts` (Quaternius trees, bushes, flowers and rocks), `town.ts` (cottage, stone house, stone tower and well).
-- `src/fx/`: particles, screen shake, hitstop, bloom and the impact pass.
+- `src/world/`: the valley. Ground with craters, grass that follows the camera, sky, water, trees, the town and its creatures.
+- `src/fx/`: particles, screen shake, bloom and the impact flash.
 
 ## Licence
 

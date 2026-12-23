@@ -4,21 +4,24 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0f0f10" />
-    <meta name="description" content="Wizard — A hand-tracked 3D arcane sandbox in your browser. Slow time to Cleave ancient ruins, shear meadow sheep, awaken stone guardians, and hurl a blazing Zenith sun." />
-    <meta property="og:title" content="Wizard · Hand-Tracked Arcane Sandbox" />
-    <meta property="og:description" content="Raise your hand to the webcam to slow time, slice stone ruins, zap chain lightning, and hurl a blazing sun over a stylized valley." />
+    <meta name="description" content="A free 3D wizard game you play with your hand. The webcam tracks your fingers: point to throw fireballs, pinch to slice buildings, make a fist to call a meteor. Mouse, keys and touch work too." />
+    <link rel="canonical" href="https://openwebarcade.com/games/wizard" />
+    <meta property="og:title" content="Wizard: cast spells with your own hand" />
+    <meta property="og:description" content="A free browser game with webcam hand tracking. Point, pinch and make a fist to blast a storybook valley apart. Mouse, keys and touch work too." />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://openwebarcade.com/games/wizard" />
+    <meta property="og:image" content="https://openwebarcade.com/og/game/wizard.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <title>Wizard · Hand-Tracked Arcane Sandbox</title>
+    <title>Wizard: a hand tracking game</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4 46 52H18Z' fill='%236b3fd4'/%3E%3Crect x='10' y='50' width='44' height='8' rx='3' fill='%234a2a99'/%3E%3Ccircle cx='38' cy='26' r='4' fill='%23ffd76a'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
 
-    <div id="hud" class="hidden">
+    <div id="hud" class="hidden" inert>
       <div id="spellbar"></div>
-      <div id="planet-pill"><i style="background:#7ce8a0;box-shadow:0 0 10px #7ce8a0"></i><b>VERDANT MEADOW</b><span>1.0G</span></div>
+      <div id="planet-pill"><i></i><b>VERDANT MEADOW</b><span>1.0G</span></div>
       <div id="boss-bar" aria-hidden="true">
         <div class="boss-title">ANCIENT STONE GUARDIAN</div>
         <div class="boss-pips"><i></i><i></i><i></i><i></i><i></i></div>
@@ -36,11 +39,11 @@
       <div id="coach" role="status"><b></b><span></span></div>
       <div id="hints">
         <span><b>V</b> view</span>
-        <span id="hint-sky"><b>T</b> meadow</span>
+        <span><b>T</b> <em id="hint-sky">meadow</em></span>
         <span><b>R</b> reset</span>
         <span class="hand-only"><b>H</b> camera</span>
         <span class="hand-only"><b>J</b> hand</span>
-        <span id="hint-sound"><b>M</b> sound</span>
+        <span><b>M</b> <em id="hint-sound">sound</em></span>
         <span><b>Esc</b> menu</span>
       </div>
       <svg id="cut-draw" aria-hidden="true"><path class="glow" /><path class="core" /><circle class="a" r="5" /><circle class="b" r="7" /></svg>
@@ -48,59 +51,70 @@
       <div id="stick" aria-hidden="true"><i class="knob"></i></div>
       <div id="cam-wrap">
         <canvas id="cam"></canvas>
-        <div id="cam-label">No hand</div>
+        <div id="cam-label">No hand in view</div>
       </div>
     </div>
 
     <!-- Clean full-bleed cinematic title screen (bottom-left anchor so the sweeping valley shines!) -->
-    <div id="menu">
+    <div id="menu" inert>
       <div class="title-scrim" aria-hidden="true"></div>
       <div class="title-stage">
         <div class="title-fold" id="controls-fold" aria-hidden="true">
           <div class="title-fold-inner">
             <div class="howto">
-              <div><b>Cleave</b><span>Hold pinch 👌 briefly, drag a wide slash in slow-mo, release</span><kbd>1 / LMB</kbd></div>
-              <div><b>Fireball</b><span>Hold point ☝ steadily to arm, then flick forward</span><kbd>2 / RMB</kbd></div>
-              <div><b>Force Push</b><span>Hold open palm 🖐 to arm, then push toward camera</span><kbd>3 / E</kbd></div>
-              <div><b>Meteor</b><span>Hold fist ✊ to arm, then slam downward</span><kbd>4 / Q</kbd></div>
-              <div><b>Zenith ☀</b><span>Hold Peace sign ✌ to levitate &amp; summon the sun</span><kbd>5 / F</kbd></div>
-              <div><b>Lightning ⚡</b><span>Hold Horns 🤘 to arm, then flick for chain bolts</span><kbd>6 / G</kbd></div>
-              <div><b>Black Hole 🕳</b><span>Hold Thumbs-Up 👍 steadily — Force Push or step in to warp!</span><kbd>7 / B</kbd></div>
-              <div><b>Move</b><span>Other hand: pinch &amp; drag joystick (full forward sprints)</span><kbd>WASD</kbd></div>
+              <div><b>Cleave</b><span>Pinch 👌, drag a wide line in slow motion, let go</span><kbd>1 / left click</kbd></div>
+              <div><b>Fireball</b><span>Point ☝, hold still a moment, flick forward</span><kbd>2 / right click</kbd></div>
+              <div><b>Force Push</b><span>Open palm 🖐, then push toward the camera</span><kbd>3 / E</kbd></div>
+              <div><b>Meteor</b><span>Fist ✊, then slam it down</span><kbd>4 / Q</kbd></div>
+              <div><b>Zenith</b><span>Hold a peace sign ✌ to raise a sun, let go to throw it</span><kbd>5 / F</kbd></div>
+              <div><b>Lightning</b><span>Horns 🤘, then flick</span><kbd>6 / G</kbd></div>
+              <div><b>Black Hole</b><span>Hold a thumbs up 👍. Push it or walk in to change worlds</span><kbd>7 / B</kbd></div>
+              <div><b>Move</b><span>Pinch and drag with your other hand</span><kbd>WASD</kbd></div>
             </div>
-            <p class="keys">WASD or arrows move · Shift run · Space jump · V first/third person · T cycle sky · R restore valley · M sound</p>
+            <p class="keys">Shift run · Space jump · V first or third person · T sky · R restore the valley · M sound</p>
           </div>
         </div>
 
         <div class="title-kicker">Hand-Tracked Arcane Sandbox</div>
         <h1>WIZARD</h1>
-        <p class="sub">Raise your hand to slow time, shear sheep, awaken stone guardians, and hurl a blazing sun over the valley.</p>
+        <p class="sub">Raise your hand to slow time, slice ruins, wake stone guardians and hurl a blazing sun over the valley.</p>
 
         <div class="buttons">
-          <button id="play-hand" class="primary">Play with hand tracking</button>
-          <button id="play-mouse">Play with mouse &amp; keys</button>
-          <button id="toggle-controls" type="button" class="ghost" aria-expanded="false">Spells &amp; gestures</button>
+          <button id="play-hand" type="button" class="primary">Play with hand tracking</button>
+          <button id="play-mouse" type="button">Play with mouse &amp; keys</button>
+          <button id="toggle-controls" type="button" class="ghost" aria-expanded="false" aria-controls="controls-fold">Spells &amp; gestures</button>
+          <button id="restore" type="button" class="ghost" hidden>Restore valley</button>
         </div>
+        <div id="menu-status" role="status"><div><p></p><i class="bar"></i></div></div>
+        <p class="note">Hand tracking uses your webcam. The picture never leaves this device.</p>
 
         <div class="title-meta">
-          <div class="hand-pick">
-            <span class="hand-title">Casting hand</span>
-            <div class="seg" id="hand-seg" role="radiogroup" aria-label="Casting hand">
-              <i class="thumb"></i>
-              <button type="button" role="radio" data-hand="left">Left</button>
-              <button type="button" role="radio" data-hand="right">Right</button>
+          <div class="pick"><span>Casting hand</span>
+            <div class="seg" id="hand-seg" role="radiogroup" aria-label="Casting hand"><i></i>
+              <button type="button" role="radio" value="left">Left</button>
+              <button type="button" role="radio" value="right">Right</button>
             </div>
           </div>
-          <div class="mood-pick">
-            <span class="hand-title">Sky</span>
-            <div class="mood-pills" id="mood-pills" role="radiogroup" aria-label="Sky mood">
-              <button type="button" data-mood="meadow" aria-checked="true">Meadow</button>
-              <button type="button" data-mood="sunset" aria-checked="false">Sunset</button>
-              <button type="button" data-mood="twilight" aria-checked="false">Twilight</button>
+          <div class="pick"><span>Sky</span>
+            <div class="seg" id="mood-seg" role="radiogroup" aria-label="Sky"><i></i>
+              <button type="button" role="radio" value="meadow">Meadow</button>
+              <button type="button" role="radio" value="sunset">Sunset</button>
+              <button type="button" role="radio" value="twilight">Twilight</button>
+            </div>
+          </div>
+          <div class="pick"><span>View</span>
+            <div class="seg" id="view-seg" role="radiogroup" aria-label="View"><i></i>
+              <button type="button" role="radio" value="third">Third person</button>
+              <button type="button" role="radio" value="first">First person</button>
+            </div>
+          </div>
+          <div class="pick"><span>Sound</span>
+            <div class="seg" id="sound-seg" role="radiogroup" aria-label="Sound"><i></i>
+              <button type="button" role="radio" value="on">On</button>
+              <button type="button" role="radio" value="off">Off</button>
             </div>
           </div>
         </div>
-        <div id="menu-status"></div>
       </div>
     </div>
 
@@ -134,7 +148,19 @@
       </div>
       <div class="load-title">WIZARD</div>
       <div class="bar"><i></i></div>
-      <span class="load-msg">Weaving the sunlit meadow…</span>
+      <div class="load-msg" role="status">Weaving the sunlit meadow</div>
+      <div class="load-again"><div><button type="button" inert>Try again</button></div></div>
+      <!-- Something to learn while the valley downloads -->
+      <ul class="load-how hands">
+        <li><i>☝</i><b>Point and flick</b><span>Fireball</span></li>
+        <li><i>👌</i><b>Pinch and drag</b><span>Slice a building</span></li>
+        <li><i>✊</i><b>Slam a fist</b><span>Meteor</span></li>
+      </ul>
+      <ul class="load-how thumbs">
+        <li><b>Left thumb</b><span>Walk</span></li>
+        <li><b>Right thumb</b><span>Look around</span></li>
+        <li><b>Tap a spell</b><span>Cast it</span></li>
+      </ul>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

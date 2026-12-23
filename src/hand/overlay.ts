@@ -1,6 +1,7 @@
 import type { HandFrame } from './tracker.ts';
 import type { GestureState, Pose } from './gestures.ts';
 import type { SteerMode } from './steer.ts';
+import { Words } from '../words.ts';
 
 const BONES: [number, number][] = [
   [0, 1], [1, 2], [2, 3], [3, 4],
@@ -40,9 +41,11 @@ export class CamOverlay {
   hand: 'left' | 'right' = 'right';
   private ctx: CanvasRenderingContext2D;
   private trail: { x: number; y: number; t: number }[] = [];
+  private words: Words;
 
   constructor(private canvas: HTMLCanvasElement, private label: HTMLElement, private video: HTMLVideoElement) {
     this.ctx = canvas.getContext('2d')!;
+    this.words = new Words(label);
   }
 
   draw(frame: HandFrame | null, state: GestureState, now: number, other: HandFrame | null = null, steer: SteerMode = 'idle', steerAnchor: { x: number; y: number } | null = null, steerKnob?: { x: number; y: number }): void {
@@ -161,9 +164,9 @@ export class CamOverlay {
       }
     }
     g.restore();
-    const cast = frame ? `${POSE_LABEL[state.pose]}${state.armed ? '' : ' · cast'}` : this.otherHand ? `Show your ${this.hand} hand · J swaps` : 'No hand';
+    const cast = frame ? `${POSE_LABEL[state.pose]}${state.armed ? '' : ' · cast'}` : this.otherHand ? `Show your ${this.hand} hand · J swaps` : 'No hand in view';
     const text = steer === 'grab' ? `${cast} · steering` : cast;
-    if (this.label.textContent !== text) this.label.textContent = text;
+    this.words.follow(text);
     this.label.style.color = frame ? colour : '';
   }
 }

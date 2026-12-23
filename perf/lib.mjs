@@ -10,13 +10,18 @@ export { sleep };
 export const PERF_DIR = fileURLToPath(new URL('.', import.meta.url));
 export const OUT_DIR = join(PERF_DIR, 'out');
 
+/** A Mergestorm machine: Linux, no screen and no graphics card. */
+const ON_BOX = process.env.MERGESTORM_BOX === '1';
+/** There the driver of the system draws about three times faster than the one inside the browser. */
+const BOX_ARGS = ['--headless=new', '--no-sandbox', '--hide-scrollbars', '--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist'];
+
 export function chromePath() {
   if (process.env.PERF_CHROME) return process.env.PERF_CHROME;
-  const root = join(homedir(), 'Library/Caches/ms-playwright');
-  const builds = existsSync(root) ? readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0])) : [];
-  for (const b of builds.reverse()) {
-    const p = join(root, b, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
-    if (existsSync(p)) return p;
+  const inside = ['chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-linux64/chrome', 'chrome-linux/chrome'];
+  for (const root of [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), 'Library/Caches/ms-playwright'), join(homedir(), '.cache/ms-playwright'), '/cache/ms-playwright']) {
+    if (!root || !existsSync(root)) continue;
+    const builds = readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.match(/\d+/)[0]) - Number(a.match(/\d+/)[0]));
+    for (const b of builds) for (const file of inside) if (existsSync(join(root, b, file))) return join(root, b, file);
   }
   const system = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   if (existsSync(system)) return system;
@@ -150,6 +155,7 @@ export async function launch({ port = 9340, width = 1440, height = 860, seed = 1
     '--disable-features=CalculateNativeWinOcclusion,Translate',
     '--enable-precise-memory-info',
     '--disable-extensions',
+    ...(ON_BOX ? BOX_ARGS : []),
     ...extra,
     'about:blank',
   ], { stdio: 'ignore' });

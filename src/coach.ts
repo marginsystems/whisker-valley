@@ -14,6 +14,7 @@ const MOUSE: Tip[] = [
 const HAND: Tip[] = [
   { step: 'fireball', key: 'Point', text: 'Hold it, then flick forward for a fireball' },
   { step: 'cleave', key: 'Pinch', text: 'Drag a wide line, let go to slice' },
+  { step: 'move', key: 'Other hand', text: 'Pinch and drag to walk' },
   { step: 'meteor', key: 'Fist', text: 'Hold it, then slam down for a meteor' },
   { step: 'chain', key: 'Chain', text: 'Keep breaking things without a pause' },
 ];
@@ -26,16 +27,18 @@ const TOUCH: Tip[] = [
   { step: 'chain', key: 'Chain', text: 'Keep breaking things without a pause' },
 ];
 const TIPS: Record<PlayStyle, Tip[]> = { mouse: MOUSE, hand: HAND, touch: TOUCH };
-const DONE_KEY = 'wizard.coached';
+/** Casting by hand is learned separately from playing with a mouse or by touch. */
+const DONE_KEY: Record<PlayStyle, string> = { mouse: 'wizard.coached', touch: 'wizard.coached', hand: 'wizard.coached.hand' };
 /** A tip nobody follows steps aside after this many seconds of play. */
 const PATIENCE = 18;
 const FADE = 0.3;
 
-/** One line at the bottom of the screen that teaches the first four things to do, once per browser. */
+/** One line at the bottom of the screen that teaches the first things to do, once per browser. */
 export class Coach {
   private el = document.getElementById('coach')!;
   private keyEl = this.el.querySelector('b')!;
   private textEl = this.el.querySelector('span')!;
+  private style: PlayStyle | null = null;
   private tips: Tip[] = [];
   private done = new Set<Step>();
   private shown: Tip | null = null;
@@ -43,16 +46,22 @@ export class Coach {
   private gap = 0;
   private finished = false;
 
-  constructor() {
-    try { this.finished = localStorage.getItem(DONE_KEY) === '1'; } catch { /* storage blocked: teach every visit */ }
+  start(style: PlayStyle): void {
+    if (style === this.style) return;
+    this.style = style;
+    this.tips = TIPS[style];
+    this.done.clear();
+    this.shown = null;
+    this.gap = FADE;
+    this.el.classList.remove('on');
+    this.finished = false;
+    try { this.finished = localStorage.getItem(DONE_KEY[style]) === '1'; } catch { /* storage blocked: teach every visit */ }
   }
-
-  start(style: PlayStyle): void { this.tips = TIPS[style]; }
 
   did(step: Step): void { this.done.add(step); }
 
   update(dt: number, playing: boolean): void {
-    if (this.finished || !this.tips.length) return;
+    if (this.finished || !this.style) return;
     this.el.classList.toggle('on', playing && this.shown !== null);
     if (!playing) return;
     if (this.shown) {
@@ -69,7 +78,7 @@ export class Coach {
     const next = this.tips.find((t) => !this.done.has(t.step));
     if (!next) {
       this.finished = true;
-      try { localStorage.setItem(DONE_KEY, '1'); } catch { /* storage blocked */ }
+      try { localStorage.setItem(DONE_KEY[this.style], '1'); } catch { /* storage blocked */ }
       return;
     }
     this.shown = next;

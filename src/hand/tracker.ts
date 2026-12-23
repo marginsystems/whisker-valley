@@ -3,8 +3,8 @@ import { FilesetResolver, HandLandmarker, type NormalizedLandmark, type Landmark
 
 /**
  * Webcam hand tracking with MediaPipe's Hand Landmarker (21 landmarks per hand).
- * Runs on the GPU delegate in VIDEO mode and follows only the right hand. Landmarks are mirrored so
- * they match what the player sees (a selfie view).
+ * Runs on the GPU delegate in VIDEO mode and follows both hands: one casts, the other walks. Landmarks are
+ * mirrored so they match what the player sees (a selfie view). The video is read here and goes nowhere else.
  */
 
 /** Keep following the same hand by position for this long after it was seen. */
@@ -59,6 +59,14 @@ class LandmarkFilter {
 
 /** Google's hand_landmarker.task (float16, version 1), served with the game so it also runs where other servers are blocked. */
 const MODEL_URL = new URL('assets/models/hand_landmarker.bin', document.baseURI).href;
+/** The model and the runtime once unpacked: how far along their download is. */
+const DOWNLOAD_BYTES = 7_819_105 + 14_665_716;
+
+type Fileset = Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>;
+interface TrackerFiles { fileset: Fileset; wasm: ArrayBuffer; model: ArrayBuffer }
+
+/** What the player reads while the hand starts, and how far the download is (0..1) once that is what it waits for. */
+export type StartReport = (message: string, share?: number) => void;
 
 export interface HandFrame {
   /** Time of the video frame, ms. */
@@ -76,9 +84,13 @@ export class HandTracker {
   lastSeen = -1e9;
   running = false;
   private landmarker: HandLandmarker | null = null;
+  /** Kept once downloaded: the arcade's sandbox has no HTTP cache, so every new start would fetch them again. */
+  private files: TrackerFiles | null = null;
   private lastVideoTime = -1;
   private lastInfer = -1e9;
   private listeners: ((f: HandFrame | null) => void)[] = [];
+  /** The camera was unplugged or switched off while playing. */
+  onLost = (): void => {};
   /**
    * MediaPipe's handedness label for the hand we follow. It labels hands as if
    * the image were a mirrored selfie; we feed the raw (unmirrored) camera, so
@@ -137,35 +149,62 @@ export class HandTracker {
 
   onFrame(fn: (f: HandFrame | null) => void): void { this.listeners.push(fn); }
 
-  async start(cancel: AbortSignal, report: (message: string) => void): Promise<void> {
+  /** Fetch the runtime and the model side by side. */
+  private async download(signal: AbortSignal, retry: () => void, got: (share: number) => void): Promise<TrackerFiles> {
+    if (this.files) return this.files;
+    const fileset = await FilesetResolver.forVisionTasks(new URL('mediapipe/wasm', document.baseURI).href);
+    const bytes = { wasm: 0, model: 0 };
+    const count = (part: keyof typeof bytes) => (n: number): void => {
+      bytes[part] = n;
+      got(Math.min(1, (bytes.wasm + bytes.model) / DOWNLOAD_BYTES));
+    };
+    const [wasm, model] = await Promise.all([
+      download(fileset.wasmBinaryPath, signal, retry, count('wasm')),
+      download(MODEL_URL, signal, retry, count('model')),
+    ]);
+    return (this.files = { fileset, wasm, model });
+  }
+
+  async start(cancel: AbortSignal, report: StartReport): Promise<void> {
     const pending = new AbortController();
     const signal = AbortSignal.any([cancel, pending.signal]);
     const stop = (stream: MediaStream) => stream.getTracks().forEach(track => track.stop());
     let stream: MediaStream | undefined;
     let binary: string | undefined;
     try {
-      report('Downloading hand tracker…');
-      const fileset = await FilesetResolver.forVisionTasks(new URL('mediapipe/wasm', document.baseURI).href);
-      const retry = () => report('Retrying hand tracker download…');
-      const [wasm, model] = await Promise.all([
-        download(fileset.wasmBinaryPath, signal, retry),
-        download(MODEL_URL, signal, retry),
-      ]);
-      signal.throwIfAborted();
-      binary = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
-      fileset.wasmBinaryPath = binary;
+      // The camera is asked for first and the files download meanwhile: someone without a camera hears it at once,
+      // and answering the prompt uses up most of the wait.
+      let share = 0, waiting = false, loading = 'Loading the hand tracker';
+      const say = (): void => { if (waiting) report(loading, share); };
+      const files = this.download(signal, () => { loading = 'Still loading the hand tracker'; say(); }, (k) => { share = Math.max(share, k); say(); });
+      files.catch(() => {}); // reported where it is awaited
 
-      report('Opening webcam… Allow camera access if prompted.');
-      stream = await waitFor(navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user', frameRate: { ideal: 30 } },
-        audio: false,
-      }), AbortSignal.any([signal, AbortSignal.timeout(60000)]), stop);
+      report('Allow the camera to cast with your hand');
+      const camera = navigator.mediaDevices?.getUserMedia
+        ? navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user', frameRate: { ideal: 30 } },
+          audio: false,
+        })
+        : Promise.reject(new DOMException('No camera access in this browser.', 'NotSupportedError'));
+      stream = await waitFor(camera, AbortSignal.any([signal, AbortSignal.timeout(60000)]), stop);
       this.video.srcObject = stream;
-      report('Waiting for video…');
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (!this.running) { pending.abort(new DOMException('The camera went off.', 'NotReadableError')); return; }
+        this.stop();
+        this.onLost();
+      });
+      report('Opening the camera');
       await waitFor(this.video.play(), AbortSignal.any([signal, AbortSignal.timeout(12000)]));
 
-      report('Starting hand tracker…');
-      const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(fileset, {
+      waiting = true;
+      if (!this.files) say();
+      const { fileset, wasm, model } = await files;
+      waiting = false;
+      signal.throwIfAborted();
+      report('Starting the hand tracker');
+      binary = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
+      const runtime = { ...fileset, wasmBinaryPath: binary };
+      const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(runtime, {
         baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate },
         runningMode: 'VIDEO',
         numHands: 2,

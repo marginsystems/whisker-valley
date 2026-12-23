@@ -91,6 +91,18 @@ export function springEasing(stiffness: number, damping: number, mass = 1): { ea
   return { easing: `linear(0, ${sampled.map((p) => p.toFixed(4)).join(', ')})`, ms: Math.round(t * 1000) };
 }
 
+let spring: { easing: string; duration: number } | null = null;
+
+/** The interface's soft spring as timing for element.animate(). */
+export function uiSpring(): { easing: string; duration: number } {
+  if (!spring) {
+    const soft = springEasing(170, 26);
+    const known = CSS.supports('transition-timing-function', soft.easing);
+    spring = { easing: known ? soft.easing : 'cubic-bezier(0.2, 1, 0.3, 1)', duration: soft.ms };
+  }
+  return spring;
+}
+
 export function installUiSprings(): void {
   const s = document.documentElement.style;
   const snappy = springEasing(260, 20);

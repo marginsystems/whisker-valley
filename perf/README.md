@@ -16,6 +16,14 @@ Options: `--repeat=N`, `--scenarios=spells,barrage`, `--dist=<built dir>` to ski
 
 The window opens at the top left of the screen. Leave it visible and do not use the machine while it runs: before each run the harness waits for other processes to fall under 60% CPU, and a run during which they averaged over 80% is run again.
 
+## Every screen, at every size
+
+```bash
+node perf/probes/screens.mjs --dist=<abs dist dir> --out=perf/out/screens --check
+```
+
+It opens the menu, the spells, the game, the pause menu and every failure at 1720, 900, 844, 390 and 366 px wide, with and without a camera, takes a picture of each, and fails when something jumps from one frame to the next, lies over something else, leaves the screen or cannot be reached with the keyboard. It needs no graphics card: the world is drawn for the pictures only.
+
 ## What one run does
 
 Every run is a fresh browser profile with the cache off, `Math.random` seeded, and the render resolution pinned at 1.25 (`__wizard.pinResolution`) so the adaptive resolution does not hide or move the cost.
