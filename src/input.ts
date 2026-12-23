@@ -14,6 +14,8 @@ export class Input {
   dx = 0;
   dy = 0;
   locked = false;
+  /** Played by touch: looking around needs no pointer lock. */
+  touch = false;
   /** Live mouse-drawn Cleave cut in screen pixels (null unless holding & dragging LMB). */
   mouseCut: { from: { x: number; y: number }; to: { x: number; y: number } } | null = null;
 
@@ -38,24 +40,7 @@ export class Input {
     addEventListener('blur', () => { this.keys.clear(); this.cancelCut(); });
     addEventListener('mousemove', (e) => {
       if (!this.locked) return;
-      if (this.leftDown) {
-        this.cutX += e.movementX;
-        this.cutY += e.movementY;
-        const dist = Math.hypot(this.cutX, this.cutY);
-        if (!this.drawing && (dist > 14 || performance.now() - this.leftDownAt > 120)) {
-          this.drawing = true;
-        }
-        if (this.drawing) {
-          const cx = innerWidth * 0.5, cy = innerHeight * 0.5;
-          const halfX = Math.max(-innerWidth * 0.44, Math.min(innerWidth * 0.44, this.cutX * 0.65));
-          const halfY = Math.max(-innerHeight * 0.44, Math.min(innerHeight * 0.44, this.cutY * 0.65));
-          this.mouseCut = {
-            from: { x: cx - halfX, y: cy - halfY },
-            to: { x: cx + halfX, y: cy + halfY },
-          };
-          return; // lock view while aiming the precision cut line
-        }
-      }
+      if (this.leftDown && this.dragCut(e.movementX, e.movementY)) return; // lock view while aiming the precision cut line
       this.dx += e.movementX;
       this.dy += e.movementY;
       this.recentX.push(e.movementX);
@@ -65,12 +50,7 @@ export class Input {
     canvas.addEventListener('mousedown', (e) => {
       if (!this.locked) return;
       if (e.button === 0) {
-        this.leftDown = true;
-        this.leftDownAt = performance.now();
-        this.cutX = 0;
-        this.cutY = 0;
-        this.drawing = false;
-        this.mouseCut = null;
+        this.beginCut();
       } else {
         const dragX = this.recentX.reduce((a, b) => a + b, 0);
         const dragY = this.recentY.reduce((a, b) => a + b, 0);
@@ -78,21 +58,7 @@ export class Input {
       }
     });
     addEventListener('mouseup', (e) => {
-      if (e.button !== 0 || !this.leftDown) return;
-      this.leftDown = false;
-      if (this.drawing && this.mouseCut) {
-        const { from, to } = this.mouseCut;
-        const dx = to.x - from.x, dy = to.y - from.y;
-        const fromNdc = { x: (from.x / innerWidth) * 2 - 1, y: 1 - (from.y / innerHeight) * 2 };
-        const toNdc = { x: (to.x / innerWidth) * 2 - 1, y: 1 - (to.y / innerHeight) * 2 };
-        this.clicks.push({ button: 0, dx, dy, drawn: true, fromNdc, toNdc });
-      } else {
-        const dragX = this.recentX.reduce((a, b) => a + b, 0);
-        const dragY = this.recentY.reduce((a, b) => a + b, 0);
-        this.clicks.push({ button: 0, dx: dragX, dy: dragY });
-      }
-      this.drawing = false;
-      this.mouseCut = null;
+      if (e.button === 0) this.endCut();
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
@@ -101,7 +67,55 @@ export class Input {
     });
   }
 
-  private cancelCut(): void {
+  /** Start aiming a Cleave cut: the mouse button or the Cleave button went down. */
+  beginCut(): void {
+    this.leftDown = true;
+    this.leftDownAt = performance.now();
+    this.cutX = 0;
+    this.cutY = 0;
+    this.drawing = false;
+    this.mouseCut = null;
+  }
+
+  /** Stretch the cut line; true once a line is being drawn. */
+  dragCut(dx: number, dy: number): boolean {
+    if (!this.leftDown) return false; // let go of by the menu while the thumb stayed down
+    this.cutX += dx;
+    this.cutY += dy;
+    const dist = Math.hypot(this.cutX, this.cutY);
+    if (!this.drawing && (dist > 14 || performance.now() - this.leftDownAt > 120)) this.drawing = true;
+    if (!this.drawing) return false;
+    const cx = innerWidth * 0.5, cy = innerHeight * 0.5;
+    const halfX = Math.max(-innerWidth * 0.44, Math.min(innerWidth * 0.44, this.cutX * 0.65));
+    const halfY = Math.max(-innerHeight * 0.44, Math.min(innerHeight * 0.44, this.cutY * 0.65));
+    this.mouseCut = {
+      from: { x: cx - halfX, y: cy - halfY },
+      to: { x: cx + halfX, y: cy + halfY },
+    };
+    return true;
+  }
+
+  /** Let the cut go: along the drawn line, or a quick slash when nothing was drawn. */
+  endCut(): void {
+    if (!this.leftDown) return;
+    this.leftDown = false;
+    if (this.drawing && this.mouseCut) {
+      const { from, to } = this.mouseCut;
+      const dx = to.x - from.x, dy = to.y - from.y;
+      const fromNdc = { x: (from.x / innerWidth) * 2 - 1, y: 1 - (from.y / innerHeight) * 2 };
+      const toNdc = { x: (to.x / innerWidth) * 2 - 1, y: 1 - (to.y / innerHeight) * 2 };
+      this.clicks.push({ button: 0, dx, dy, drawn: true, fromNdc, toNdc });
+    } else {
+      // A tap has no motion of its own; the history is the mouse's, maybe from before a finger took over.
+      const dragX = this.touch ? 0 : this.recentX.reduce((a, b) => a + b, 0);
+      const dragY = this.touch ? 0 : this.recentY.reduce((a, b) => a + b, 0);
+      this.clicks.push({ button: 0, dx: dragX, dy: dragY });
+    }
+    this.drawing = false;
+    this.mouseCut = null;
+  }
+
+  cancelCut(): void {
     this.leftDown = false;
     this.drawing = false;
     this.mouseCut = null;
@@ -113,6 +127,18 @@ export class Input {
       r?.catch(() => { /* embedded or unfocused page: mouse look stays off */ });
     } catch { /* not available in this context */ }
   }
+
+  look(dx: number, dy: number): void {
+    this.dx += dx;
+    this.dy += dy;
+  }
+
+  press(code: string): void {
+    this.keys.add(code);
+    this.pressed.add(code);
+  }
+
+  release(code: string): void { this.keys.delete(code); }
 
   held(...codes: string[]): boolean { return codes.some((c) => this.keys.has(c)); }
 

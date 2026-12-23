@@ -740,3 +740,64 @@ kbd {
   #hints { display: none; }
   #cast-name { font-size: 30px; }
 }
+
+/* Touch play: thumbs hold the lower corners, so the spells become buttons under the right one. */
+.spell.jump { display: none; color: var(--ink); }
+#touch-menu { display: none; }
+#hud.touch #spellbar {
+  top: auto;
+  left: auto;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(4, 52px);
+  gap: 8px;
+}
+#hud.touch .spell {
+  width: 52px;
+  height: 52px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#hud.touch .spell.jump { display: grid; }
+#hud.touch .spell.held { transform: scale(0.92); }
+#hud.touch .spell svg { width: 25px; height: 25px; }
+#hud.touch .spell .key, #hud.touch .spell .name, #hud.touch #hints { display: none; }
+#hud.touch #planet-pill { top: 59px; left: 12px; }
+#hud.touch #combo { top: 8px; right: max(12px, env(safe-area-inset-right)); } /* above the Menu button at every width */
+#hud.touch #coach { bottom: 148px; }
+#hud.touch #stick { right: auto; bottom: auto; margin: -56px 0 0 -56px; }
+#hud.touch #touch-menu {
+  position: absolute;
+  top: 56px;
+  right: max(12px, env(safe-area-inset-right));
+  display: block;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--glass-strong);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--spring-dur) var(--spring);
+}
+#hud.touch #touch-menu:active { transform: scale(0.94); }
+#hud.hidden .spell, #hud.hidden #touch-menu { pointer-events: none; }
+body:has(#hud.touch) #game { touch-action: none; }
+#menu.touch #play-mouse { order: -1; }
+#menu.touch .howto kbd, #menu.touch .keys { display: none; }
+/* Short boxes, such as a phone on its side: the tip moves up, clear of both thumbs. */
+@media (max-height: 420px) {
+  #hud.touch #coach { top: 52px; bottom: auto; }
+  #hud.touch #spellbar { bottom: 10px; }
+}

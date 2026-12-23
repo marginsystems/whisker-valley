@@ -20,6 +20,7 @@ import { coolCuts } from './slice.ts';
 import { shareDownloads } from './downloads.ts';
 import { Player } from './player.ts';
 import { Input } from './input.ts';
+import { TouchControls, touchFirst } from './touch.ts';
 import { Spells } from './spells.ts';
 import { Hud } from './hud.ts';
 import { ShatterChain } from './chain.ts';
@@ -333,11 +334,13 @@ async function main(): Promise<void> {
   camWrap.classList.add('off');
   const openMenu = (): void => {
     playing = false;
+    touch.reset();
     menu.classList.remove('hidden');
     if (document.pointerLockElement) {
       try { document.exitPointerLock(); } catch { /* ignore */ }
     }
   };
+  const withoutHand = touchFirst() ? 'play by touch' : 'play with mouse and keys';
   const begin = async (withHand: boolean): Promise<void> => {
     sfx.unlock();
     sfx.chime();
@@ -356,9 +359,9 @@ async function main(): Promise<void> {
         handMode = false;
         if (attempt.signal.aborted) return;
         status.textContent = e instanceof DOMException && e.name === 'TimeoutError'
-          ? 'Camera or hand tracker timed out. Try again or play with mouse and keys.'
+          ? `Camera or hand tracker timed out. Try again or ${withoutHand}.`
           : e instanceof DOMException && e.name === 'NotAllowedError'
-            ? 'Allow camera access and try again, or play with mouse and keys.'
+            ? `Allow camera access and try again, or ${withoutHand}.`
             : e instanceof Error ? e.message : 'Could not start hand tracking. Please try again.';
         return;
       } finally {
@@ -376,12 +379,13 @@ async function main(): Promise<void> {
       camWrap.classList.add('off');
     }
     playing = true;
-    // The mouse tips name keys a phone does not have.
-    if (handMode || !matchMedia('(pointer: coarse)').matches) coach.start(handMode);
+    input.touch = !handMode && touchFirst();
+    coach.start(handMode ? 'hand' : input.touch ? 'touch' : 'mouse');
     hudEl.classList.toggle('hand', handMode);
+    hudEl.classList.toggle('touch', input.touch);
     menu.classList.add('hidden');
     hudEl.classList.remove('hidden');
-    input.lock();
+    if (!input.touch) input.lock();
   };
   const handSeg = $('hand-seg');
   const showHand = (): void => {
@@ -427,7 +431,21 @@ async function main(): Promise<void> {
   addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && playing && !document.pointerLockElement) openMenu();
   });
-  canvas.addEventListener('click', () => { if (playing && !input.locked) input.lock(); });
+  canvas.addEventListener('click', () => { if (playing && !input.locked && !input.touch) input.lock(); });
+  // A laptop with a touchscreen switches over the first time a finger plays.
+  const touch = new TouchControls(input, canvas, $('stick'), hudEl, () => {
+    if (!playing || handMode || input.touch) return;
+    input.touch = true;
+    hudEl.classList.add('touch');
+    coach.start('touch');
+  });
+  $('touch-menu').addEventListener('click', openMenu);
+  if (touchFirst()) {
+    menu.classList.add('touch');
+    $('play-mouse').textContent = 'Play';
+    $('play-mouse').classList.add('primary');
+    $('play-hand').classList.remove('primary');
+  }
 
   // ---- casting -------------------------------------------------------------
   const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
@@ -599,8 +617,8 @@ async function main(): Promise<void> {
     tracker.poll();
     if (playing && handMode) steer.update(tracker.other, tMs, dt);
     else if (steer.mode !== 'idle' || steer.forward || steer.yawRate) steer.reset();
-    player.handMove.strafe = steer.strafe;
-    player.handMove.forward = steer.forward;
+    player.handMove.strafe = input.touch ? touch.stick.x : steer.strafe;
+    player.handMove.forward = input.touch ? -touch.stick.y : steer.forward;
     player.handLook.yaw = steer.yawRate;
     player.handLook.pitch = steer.pitchRate;
     if (playing) {
@@ -708,10 +726,11 @@ async function main(): Promise<void> {
     fx.setSolarGlow(zenithCharge);
 
     steer.aspect = gestures.aspect;
-    hud.stick(handMode && playing && steer.mode === 'grab', steer.stick.x, steer.stick.y);
+    if (input.touch) hud.stick(playing && touch.walking, touch.stick.x, touch.stick.y);
+    else hud.stick(handMode && playing && steer.mode === 'grab', steer.stick.x, steer.stick.y);
 
     // Player moves in real-ish time during precision Cleave aim (only world slows!).
-    player.update(drawingCut ? dt * 0.45 : gdt, playing ? input : null, playing && input.locked);
+    player.update(drawingCut ? dt * 0.45 : gdt, playing ? input : null, playing && (input.locked || input.touch));
     physics.step(gdt, () => {});
     props.update(gdt, player.position);
     chunks.update(gdt);
@@ -956,6 +975,7 @@ async function main(): Promise<void> {
     if (handMode && showCam) overlay.draw(handFrame, st, tMs, tracker.other, steer.mode, steer.anchor, steer.knob);
     counting = playing;
     if (playing && player.horizSpeed() > 2) coach.did('move');
+    if (touch.looked) coach.did('look');
     if (chain.count >= 60) coach.did('chain');
     coach.update(dt, playing);
     hud.update(now);

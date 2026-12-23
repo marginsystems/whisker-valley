@@ -45,11 +45,18 @@ export class Hud {
     ORDER.forEach((k, i) => {
       const el = document.createElement('div');
       el.className = 'spell';
+      el.dataset['spell'] = k;
       el.style.color = SPELL_INFO[k].colour;
       el.innerHTML = `<span class="ring"></span>${ICONS[k]}<span class="key">${i + 1}</span><span class="name">${SPELL_INFO[k].name}</span><i class="cool"></i>`;
       bar.appendChild(el);
       this.slots.set(k, { el, cool: el.querySelector('.cool')!, until: 0, total: 1 });
     });
+    // Phones have no space bar: the last button jumps. It only shows with the touch controls.
+    const jump = document.createElement('div');
+    jump.className = 'spell jump';
+    jump.dataset['spell'] = 'jump';
+    jump.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17l9-9 9 9"/><path d="M7 25l9-9 9 9"/></svg><span class="name">Jump</span>';
+    bar.appendChild(jump);
     this.chargeFill.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
     this.chargeFill.style.strokeDashoffset = `${RING_CIRCUMFERENCE}`;
   }

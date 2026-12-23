@@ -30,6 +30,8 @@ Open http://localhost:8793, pick **Play with hand tracking**, and allow the came
 
 WASD or the arrow keys to move, Shift to run, Space to jump, V switches first and third person (with stylized first-person wizard staff), R rebuilds the valley and fills the craters, M turns sound on.
 
+On a phone or tablet the left thumb walks, the right thumb looks around, and the spell medallions are buttons: hold Zenith to charge it, and hold Cleave and drag to draw the cut.
+
 Tracking follows only your right hand, so the other one can hold a mic. If your camera mirrors its own feed and it follows the wrong hand, press J to swap (remembered in the browser).
 
 ## Score
@@ -42,6 +44,7 @@ Every piece you break without a 2.4 second pause adds to one shatter chain. Your
 - `src/spells.ts`: the four spells.
 - `src/slice.ts`: exact plane cutting. Triangles crossing the plane are clipped with every attribute interpolated, and each cut face gets a cap that glows and cools.
 - `src/chunks.ts`: everything breakable after it first breaks. Buildings are one mesh each, fixed until cut; a cut leaves the grounded stump standing and slides the loose part off; explosions carve a box out and shatter it; big pieces crumble when they land hard, then sink away. Every piece can be cut again.
+- `src/touch.ts`: the thumb stick, thumb look and spell buttons for phones and tablets.
 - `src/downloads.ts`: loads each model and picture once, however many things use it.
 - `src/chain.ts`: the shatter chain, which is the score. `src/coach.ts`: the tips a first visit gets.
 - `src/destructibles.ts`: the props (barrels, crates, fences) and where they stand; their pieces become chunks.

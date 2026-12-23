@@ -1,6 +1,7 @@
 import type { SpellKind } from './hand/gestures.ts';
 
-type Step = 'move' | SpellKind | 'chain';
+type Step = 'move' | 'look' | SpellKind | 'chain';
+export type PlayStyle = 'mouse' | 'hand' | 'touch';
 interface Tip { step: Step; key: string; text: string }
 
 const MOUSE: Tip[] = [
@@ -16,6 +17,15 @@ const HAND: Tip[] = [
   { step: 'meteor', key: 'Fist', text: 'Hold it, then slam down for a meteor' },
   { step: 'chain', key: 'Chain', text: 'Keep breaking things without a pause' },
 ];
+const TOUCH: Tip[] = [
+  { step: 'move', key: 'Left thumb', text: 'Drag to walk to the town' },
+  { step: 'look', key: 'Right thumb', text: 'Drag to look around' },
+  { step: 'fireball', key: 'Flame', text: 'Tap it to throw a fireball' },
+  { step: 'cleave', key: 'Blade', text: 'Hold it, drag a line, let go to slice' },
+  { step: 'meteor', key: 'Meteor', text: 'Tap it to call one down' },
+  { step: 'chain', key: 'Chain', text: 'Keep breaking things without a pause' },
+];
+const TIPS: Record<PlayStyle, Tip[]> = { mouse: MOUSE, hand: HAND, touch: TOUCH };
 const DONE_KEY = 'wizard.coached';
 /** A tip nobody follows steps aside after this many seconds of play. */
 const PATIENCE = 18;
@@ -37,7 +47,7 @@ export class Coach {
     try { this.finished = localStorage.getItem(DONE_KEY) === '1'; } catch { /* storage blocked: teach every visit */ }
   }
 
-  start(hand: boolean): void { this.tips = hand ? HAND : MOUSE; }
+  start(style: PlayStyle): void { this.tips = TIPS[style]; }
 
   did(step: Step): void { this.done.add(step); }
 
