@@ -16,7 +16,7 @@ const SPELL_GLOW: Record<SpellKind | 'idle', THREE.Color> = {
 let sharedBarkTex: THREE.Texture | null = null;
 function getBarkTexture(): THREE.Texture {
   if (!sharedBarkTex) {
-    sharedBarkTex = new THREE.TextureLoader().load('assets/nature/Bark_TwistedTree.png');
+    sharedBarkTex = new THREE.TextureLoader().load('assets/nature/Bark_TwistedTree.webp');
     sharedBarkTex.wrapS = sharedBarkTex.wrapT = THREE.RepeatWrapping;
     sharedBarkTex.repeat.set(2, 6);
     sharedBarkTex.colorSpace = THREE.SRGBColorSpace;

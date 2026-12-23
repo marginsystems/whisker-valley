@@ -158,7 +158,7 @@ export function buildMonuments(): Monuments {
   group.name = 'monuments';
 
   const grain = makeStoneGrainTexture();
-  const rockTex = new THREE.TextureLoader().load('assets/nature/Rocks_Diffuse.png');
+  const rockTex = new THREE.TextureLoader().load('assets/nature/Rocks_Diffuse.webp');
   rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping;
   rockTex.repeat.set(3, 3);
   rockTex.colorSpace = THREE.SRGBColorSpace;

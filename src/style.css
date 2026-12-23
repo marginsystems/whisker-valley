@@ -1,8 +1,8 @@
 :root {
   --ink: #f4efff;
   --ink-dim: rgba(244, 239, 255, 0.66);
-  --glass: rgba(18, 14, 34, 0.42);
-  --glass-strong: rgba(18, 14, 34, 0.62);
+  --glass: rgba(21, 21, 22, 0.42);
+  --glass-strong: rgba(21, 21, 22, 0.62);
   --hair: rgba(255, 255, 255, 0.09);
   --arcane: #8fd8ff;
   --fire: #ffb45c;
@@ -20,7 +20,7 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #0b0916;
+  background: #0f0f10;
   color: var(--ink);
 }
 
@@ -55,9 +55,9 @@ html, body {
   width: 58px;
   height: 58px;
   border-radius: 50%;
-  background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.20), rgba(36, 28, 66, 0.44) 48%, rgba(12, 9, 26, 0.68));
+  background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.20), rgba(39, 39, 40, 0.44) 48%, rgba(15, 15, 16, 0.68));
   border: 1px solid var(--hair);
-  box-shadow: 0 8px 24px rgba(6, 4, 16, 0.42), inset 0 -6px 14px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 8px 24px rgba(9, 9, 10, 0.42), inset 0 -6px 14px rgba(0, 0, 0, 0.25);
   backdrop-filter: blur(18px) saturate(1.75);
   -webkit-backdrop-filter: blur(18px) saturate(1.75);
   display: grid;
@@ -76,7 +76,7 @@ html, body {
   padding: 6px 11px;
   border-radius: 8px;
   background: var(--glass);
-  box-shadow: 0 6px 20px rgba(4, 2, 14, 0.3);
+  box-shadow: 0 6px 20px rgba(7, 7, 8, 0.3);
   backdrop-filter: blur(18px) saturate(1.75);
   -webkit-backdrop-filter: blur(18px) saturate(1.75);
   font-size: 10px;
@@ -102,7 +102,7 @@ html, body {
 
 .spell.primed {
   transform: translateY(-2px) scale(1.09);
-  box-shadow: 0 0 22px -2px currentColor, 0 6px 18px rgba(6, 4, 16, 0.5);
+  box-shadow: 0 0 22px -2px currentColor, 0 6px 18px rgba(9, 9, 10, 0.5);
 }
 .spell.primed .ring {
   opacity: 0.85;
@@ -122,7 +122,7 @@ html, body {
   font-size: 10px;
   font-weight: 700;
   color: #fff;
-  background: rgba(16, 12, 32, 0.88);
+  background: rgba(19, 19, 20, 0.88);
 }
 .spell .name {
   position: absolute;
@@ -141,7 +141,7 @@ html, body {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: rgba(8, 6, 16, 0.62);
+  background: rgba(11, 11, 12, 0.62);
   clip-path: inset(100% 0 0 0);
   pointer-events: none;
 }
@@ -239,7 +239,7 @@ html, body {
   transform: translateX(-50%) translateY(4px);
   padding: 5px 10px;
   border-radius: 7px;
-  background: rgba(14, 10, 28, 0.62);
+  background: rgba(17, 17, 18, 0.62);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   font-size: 11px;
@@ -279,7 +279,7 @@ html, body {
   gap: 7px;
   padding: 6px 12px;
   border-radius: 8px;
-  background: rgba(16, 12, 32, 0.58);
+  background: rgba(19, 19, 20, 0.58);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
@@ -396,7 +396,7 @@ html, body {
   width: 112px;
   height: 112px;
   border-radius: 50%;
-  background: rgba(8, 6, 16, 0.3);
+  background: rgba(11, 11, 12, 0.3);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   opacity: 0;
@@ -425,7 +425,7 @@ html, body {
   letter-spacing: 0.04em;
   padding: 3px 7px;
   border-radius: 6px;
-  background: rgba(8, 6, 16, 0.5);
+  background: rgba(11, 11, 12, 0.5);
   color: var(--ink-dim);
   transition: color 300ms var(--spring-soft);
 }
@@ -444,8 +444,8 @@ html, body {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 75% 75% at 14% 92%, rgba(10, 8, 24, 0.82), rgba(10, 8, 24, 0.25) 56%, transparent 82%),
-    linear-gradient(to top, rgba(8, 6, 20, 0.56), transparent 46%);
+    radial-gradient(ellipse 75% 75% at 14% 92%, rgba(14, 14, 15, 0.82), rgba(14, 14, 15, 0.25) 56%, transparent 82%),
+    linear-gradient(to top, rgba(12, 12, 13, 0.56), transparent 46%);
 }
 #menu .title-stage {
   position: relative;
@@ -465,7 +465,7 @@ html, body {
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: #ffe699;
-  background: rgba(16, 12, 34, 0.56);
+  background: rgba(19, 19, 20, 0.56);
   backdrop-filter: blur(8px);
 }
 #menu h1 {
@@ -479,7 +479,7 @@ html, body {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 6px 26px rgba(10, 8, 30, 0.72));
+  filter: drop-shadow(0 6px 26px rgba(15, 15, 16, 0.72));
 }
 #menu .sub {
   margin: 10px 0 20px;
@@ -498,13 +498,13 @@ html, body {
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: var(--ink);
-  background: rgba(18, 14, 38, 0.62);
+  background: rgba(22, 22, 23, 0.62);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   cursor: pointer;
   transition: transform var(--spring-dur) var(--spring), background 240ms ease, box-shadow 240ms ease;
 }
-#menu button:hover { background: rgba(34, 26, 68, 0.78); transform: translateY(-2px); }
+#menu button:hover { background: rgba(38, 38, 39, 0.78); transform: translateY(-2px); }
 #menu button:active { transform: scale(0.97); }
 #menu button.primary {
   border-color: rgba(255, 255, 255, 0.16);
@@ -515,7 +515,7 @@ html, body {
   box-shadow: 0 10px 34px rgba(100, 175, 255, 0.62);
 }
 #menu button.ghost {
-  background: rgba(16, 12, 32, 0.44);
+  background: rgba(19, 19, 20, 0.44);
   color: rgba(244, 239, 255, 0.84);
 }
 #menu button:focus-visible { outline: none; background-color: rgba(64, 50, 120, 0.9); filter: brightness(1.25); }
@@ -542,7 +542,7 @@ html, body {
   grid-template-columns: 1fr 1fr;
   padding: 3px;
   border-radius: 9px;
-  background: rgba(16, 12, 32, 0.58);
+  background: rgba(19, 19, 20, 0.58);
   border: 1px solid rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(10px);
 }
@@ -574,7 +574,7 @@ html, body {
   gap: 4px;
   padding: 3px;
   border-radius: 9px;
-  background: rgba(16, 12, 32, 0.58);
+  background: rgba(19, 19, 20, 0.58);
   border: 1px solid rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(10px);
 }
@@ -602,9 +602,9 @@ html, body {
   display: grid;
   grid-template-rows: 0fr;
   border-radius: 14px;
-  background: rgba(14, 10, 30, 0.84);
+  background: rgba(17, 17, 18, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 18px 46px rgba(4, 3, 14, 0.65);
+  box-shadow: 0 18px 46px rgba(8, 8, 9, 0.65);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   opacity: 0;
@@ -661,7 +661,7 @@ kbd {
   place-content: center;
   justify-items: center;
   gap: 14px;
-  background: radial-gradient(ellipse at 50% 42%, #1d1444 0%, #0d0920 55%, #060410 100%);
+  background: radial-gradient(ellipse at 50% 42%, #242426 0%, #131314 55%, #0a0a0b 100%);
   color: var(--ink-dim);
   font-size: 13px;
   letter-spacing: 0.08em;

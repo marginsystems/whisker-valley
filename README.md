@@ -42,6 +42,7 @@ Every piece you break without a 2.4 second pause adds to one shatter chain. Your
 - `src/spells.ts`: the four spells.
 - `src/slice.ts`: exact plane cutting. Triangles crossing the plane are clipped with every attribute interpolated, and each cut face gets a cap that glows and cools.
 - `src/chunks.ts`: everything breakable after it first breaks. Buildings are one mesh each, fixed until cut; a cut leaves the grounded stump standing and slides the loose part off; explosions carve a box out and shatter it; big pieces crumble when they land hard, then sink away. Every piece can be cut again.
+- `src/downloads.ts`: loads each model and picture once, however many things use it.
 - `src/chain.ts`: the shatter chain, which is the score. `src/coach.ts`: the tips a first visit gets.
 - `src/destructibles.ts`: the props (barrels, crates, fences) and where they stand; their pieces become chunks.
 - `src/world/ground.ts`: craters. The terrain mesh, its colours, the grass field and a tiled physics collider are updated in place.
@@ -56,7 +57,7 @@ The code is under the [MIT licence](LICENSE). Third-party models, textures and o
 
 The hand model in `public/assets/models` is Google's [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) (float16, version 1), Apache License 2.0. It is the unchanged `hand_landmarker.task` file, renamed to `.bin` so game hosts that check file types accept it.
 
-Trees, bushes, flowers, ferns, rocks and pebbles in `public/assets/nature` are from Quaternius' [Stylized Nature MegaKit](https://quaternius.com/packs/stylizednaturemegakit.html) (free Standard version, CC0 1.0; see `LICENSE-Quaternius.txt` there). The glTF files are unchanged except that normal maps were dropped and textures downscaled to 512 or 1024 px.
+Trees, bushes, flowers, ferns, rocks and pebbles in `public/assets/nature` are from Quaternius' [Stylized Nature MegaKit](https://quaternius.com/packs/stylizednaturemegakit.html) (free Standard version, CC0 1.0; see `LICENSE-Quaternius.txt` there). The glTF files are unchanged except that normal maps were dropped and textures downscaled to 512 or 1024 px and saved as WebP.
 
 The path and riverbank use the colour and OpenGL normal maps from [Rocky Trail 02 by Amal Kumar, Poly Haven](https://polyhaven.com/a/rocky_trail_02), CC0 1.0.
 

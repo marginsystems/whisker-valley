@@ -22,6 +22,8 @@ const RUN = 8.8;
 const JUMP = 9.4;
 const GRAVITY = 26;
 const HEIGHT = 1.8;
+/** Lowest the follow camera goes over the ground, in metres: just over the tallest grass. */
+const CAMERA_CLEARANCE = 0.95;
 
 const UPPER = /spine00[23]|neck|head|shoulder|upper_arm|forearm|hand|f_|thumb/i;
 
@@ -476,6 +478,8 @@ export class Player {
     if (this.camDist.value > dist) this.camDist.value = dist;
     const d = this.camDist.update(dt);
     const third = pivot.clone().addScaledVector(dir, -d);
+    // Looking up swings the camera down behind the player: keep it above the meadow, not in among the blades.
+    third.y = Math.max(third.y, heightAt(third.x, third.z) + CAMERA_CLEARANCE);
 
     camera.position.lerpVectors(third, eye, t).add(shakeOffset);
     camera.quaternion.setFromEuler(new THREE.Euler(this.pitch + shakeRot.x, this.yaw + shakeRot.y, shakeRot.z + this.strafeRoll * t, 'YXZ'));

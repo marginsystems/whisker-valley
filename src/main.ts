@@ -17,6 +17,7 @@ import { Effects, randomInSphere } from './fx/effects.ts';
 import { Destructibles, placeDestructibles } from './destructibles.ts';
 import { Chunks } from './chunks.ts';
 import { coolCuts } from './slice.ts';
+import { shareDownloads } from './downloads.ts';
 import { Player } from './player.ts';
 import { Input } from './input.ts';
 import { Spells } from './spells.ts';
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 1500);
   scene.add(camera);
 
+  const downloadsDone = shareDownloads();
   // Everything big downloads side by side from the start; the world is built once it is all here. Each part's
   // share of the bar is about its share of the bytes.
   const CHARACTER_BYTES = 2_998_420;
@@ -300,6 +302,7 @@ async function main(): Promise<void> {
   });
   for (const o of warmObjects) scene.remove(o);
   instancer.activate();
+  downloadsDone();
   progress(1, 'Ready to cast');
   const loading = $('loading');
   setTimeout(() => { loading.style.opacity = '0'; }, 220);

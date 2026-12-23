@@ -92,6 +92,8 @@ const VERT = /* glsl */ `
     float fade = (1.0 - smoothstep(uTile * 0.22, uTile * 0.49, dist));
     if (uInner > 0.0) fade *= smoothstep(uInner * 0.45, uInner, dist);
     float keep = step(fract(rnd.w * 7.31) * 0.9 + 0.05, hd.g);
+    // A blade right in front of the eye would cover the whole view: those shrink away.
+    fade *= smoothstep(0.5, 1.5, distance(cameraPosition, vec3(world.x, hd.r + 0.35, world.y)));
     // Skip the rest for blades that draw nothing: a zero-size blade (faded out or not kept here collapses to a
     // point), or one whose whole reach (4 m around its middle; the tallest flower reaches under 2.5 m from its root)
     // is outside the view. The tile wraps all the way around the camera, so that is most of them. Every vertex of a

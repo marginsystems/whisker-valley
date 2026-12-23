@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { meshParts, type Part } from '../slice.ts';
+import { sharePicture } from '../downloads.ts';
 import { patchValleyLambertMaterial } from '../render/valley-bounce.ts';
 
 /**
@@ -97,6 +98,7 @@ export async function loadNature(names: Record<string, NatureStyle>, onProgress:
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const src = o.material as THREE.MeshStandardMaterial;
+      sharePicture(src.map);
       if (FOLIAGE.test(src.name)) {
         // Broaden the broadleaf crown around its trunk while retaining the original tree placements.
         if (src.name === 'Leaves_NormalTree') o.geometry.scale(1.18, 1, 1.18);
