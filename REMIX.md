@@ -13,7 +13,7 @@ npm test          # must stay green
 npm run build     # type check, then the finished game in dist/ (a warning about large chunks is normal)
 ```
 
-To publish, follow the steps of `https://openwebarcade.com/games/wizard/remix.md`, the guide of the original. Your `source_url` is your own copy.
+To publish, follow `https://openwebarcade.com/games/whisker-valley/remix.md`. Your `source_url` is your own copy.
 
 ## Change the numbers
 
@@ -118,7 +118,7 @@ export const SMALL_CAT: CatShape = { body: 0.92, head: 0.94, cheeks: 1.15, ears:
 
 - **Paths stay relative** (`assets/...`, never `/assets/...`): the game runs from a subfolder. No requests to other servers, so no fonts, scripts or pictures from a CDN.
 - **No camera**, and no multiplayer server: a remix on the arcade gets neither. Mouse, keys and touch do everything. The menu no longer offers to play by hand (the last lines of `src/style.css`), but the elements for it are still in `index.html`. Do not delete them: the code looks them up by id.
-- **No storage** on the arcade: wrap `localStorage` in `try`, as the code does.
+- **Saves work** on the arcade: it keeps `localStorage` for each game and player. Wrap every use in `try`, as the code does.
 - **Phones**: the spell bar becomes buttons and the left thumb walks. Look at your remix at 390 x 844 too.
 - **Looks unused, is needed**: `tools/copy-mediapipe.mjs` (runs after `npm ci`), `public/assets/models/hand_landmarker.bin`, `src/render/bounce-worker.ts`, and `window.__wizard` in `src/main.ts` (test hooks).
 
