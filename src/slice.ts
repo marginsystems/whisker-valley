@@ -439,6 +439,22 @@ export function centroidOf(parts: Part[]): THREE.Vector3 {
   return n ? c.divideScalar(n) : c;
 }
 
+/** The surface of all triangles together, in square metres. */
+export function areaOf(parts: Part[]): number {
+  let area = 0;
+  for (const p of parts) {
+    const pos = p.geometry.getAttribute('position').array, index = p.geometry.index?.array;
+    const count = index ? index.length : pos.length / 3;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const a = (index ? index[i]! : i) * 3, b = (index ? index[i + 1]! : i + 1) * 3, c = (index ? index[i + 2]! : i + 2) * 3;
+      const ux = pos[b]! - pos[a]!, uy = pos[b + 1]! - pos[a + 1]!, uz = pos[b + 2]! - pos[a + 2]!;
+      const vx = pos[c]! - pos[a]!, vy = pos[c + 1]! - pos[a + 1]!, vz = pos[c + 2]! - pos[a + 2]!;
+      area += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+    }
+  }
+  return area;
+}
+
 export function boundsOf(parts: Part[], out = new THREE.Box3()): THREE.Box3 {
   out.makeEmpty();
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;

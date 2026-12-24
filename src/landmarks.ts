@@ -1,0 +1,51 @@
+/** The landmarks of the valley: what there is to bring down, and which of them still stand. */
+
+/** Their names, and the buildings each one is made of (src/world/town.ts). The floor of the temple lies flat already. */
+const NAMES: [string, RegExp][] = [
+  ['Cottage', /^house -9,/],
+  ['Inn', /^house 11,/],
+  ['Stone house', /^house -46,/],
+  ['Stone tower', /^stone tower$/],
+  ['Windmill', /^windmill$/],
+  ['Bell tower', /^Monument$/],
+  ['Temple', /^ruins_(col|lintel|tie)_/],
+  ['Chapel', /^Chapel_/],
+  ['Crypt', /^Mausoleum$/],
+  ['Well', /^Well_/],
+  ['Stone bridge', /^stone_bridge$/],
+  ['Standing stones', /^monolith_/],
+];
+/** With less than this share of its walls left standing, a landmark is down. */
+const DOWN = 0.5;
+/** This few are left: time to say which, and to show where. */
+export const FEW = 3;
+
+export interface Landmark<B> { name: string; buildings: B[]; standing: boolean }
+
+/** How much of a building stands, and how much there was of it, in any one unit (src/chunks.ts measures its surface). */
+export interface Measure<B> { whole(b: B): number; standing(b: B): number }
+
+export class Landmarks<B extends { name: string }> {
+  readonly all: Landmark<B>[];
+  private measure: Measure<B>;
+  private whole: Map<Landmark<B>, number>;
+
+  constructor(buildings: B[], measure: Measure<B>) {
+    this.measure = measure;
+    this.all = NAMES.map(([name, is]) => ({ name, buildings: buildings.filter((b) => is.test(b.name)), standing: true })).filter((l) => l.buildings.length > 0);
+    this.whole = new Map(this.all.map((l) => [l, l.buildings.reduce((sum, b) => sum + measure.whole(b), 0)]));
+  }
+
+  get left(): Landmark<B>[] { return this.all.filter((l) => l.standing); }
+
+  /** Look again after something broke or was put back. Returns the ones that have come down since the last look. */
+  look(): Landmark<B>[] {
+    const fallen: Landmark<B>[] = [];
+    for (const l of this.all) {
+      const standing = l.buildings.reduce((sum, b) => sum + this.measure.standing(b), 0) >= this.whole.get(l)! * DOWN;
+      if (l.standing && !standing) fallen.push(l);
+      l.standing = standing;
+    }
+    return fallen;
+  }
+}

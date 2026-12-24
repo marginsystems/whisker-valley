@@ -24,6 +24,8 @@ It is built with Three.js, Rapier physics and Google's MediaPipe hand tracking. 
 | Lightning | Horns 🤘, then flick | 6, G or middle click | Jumps from one target to the next |
 | Black Hole | Hold a thumbs up 👍 | 7 or B | Pulls things in. Push it or walk into it to change worlds |
 
+Twelve landmarks stand in the valley, from the cottage to the stone bridge. The label with the name of the world counts what is left, golden light rises over the last three, and once all of them are down a black hole takes you to a fresh one.
+
 There are three worlds with their own gravity, sheep to shear, and a stone guardian that wakes up when you hit it.
 
 ## Other controls
@@ -56,7 +58,8 @@ Open http://localhost:8793. A browser only gives a page the camera on `localhost
 - `src/slice.ts`: exact cutting. Triangles that cross the cut are clipped with every attribute interpolated, and each cut face gets a cap that glows and cools.
 - `src/chunks.ts`: everything after it first breaks. A building is one mesh, fixed until it is cut. A cut leaves the grounded part standing and slides the loose part off, explosions carve a box out and shatter it, and every piece can be cut again.
 - `src/destructibles.ts`: barrels, crates and fences, and where they stand.
-- `src/chain.ts`: the chain, which is the score. `src/coach.ts`: the tips of a first visit.
+- `src/chain.ts`: the chain, which is the score. `src/landmarks.ts`: what there is to bring down, and what still stands.
+- `src/coach.ts`: one tip at a time. The first things to do, then any spell this player has never cast, then what is left of the valley.
 - `src/touch.ts`: the thumb stick, looking around and the spell buttons on a phone.
 - `src/words.ts` and `src/segments.ts`: words that change without a jump, and the menu's choices.
 - `src/downloads.ts`: loads each model and picture once, however many things use it.

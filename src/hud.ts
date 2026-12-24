@@ -14,6 +14,8 @@ const ICONS: Record<SpellKind, string> = {
   blackhole: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="16" cy="16" r="5" fill="#06020e" stroke="currentColor" stroke-width="2"/><ellipse cx="16" cy="16" rx="13" ry="5.5" transform="rotate(-24 16 16)"/><path d="M7 11c3-5 15-5 18 0" opacity=".65"/></svg>',
 };
 
+/** The hand sign of each spell, for the corner where a mouse player sees its key. */
+const SIGNS: Record<SpellKind, string> = { cleave: '👌', fireball: '☝️', push: '🖐️', meteor: '✊', zenith: '✌️', bolt: '🤘', blackhole: '👍' };
 const ORDER: SpellKind[] = ['cleave', 'fireball', 'push', 'meteor', 'zenith', 'bolt', 'blackhole'];
 const RING_CIRCUMFERENCE = 2 * Math.PI * 19;
 
@@ -30,7 +32,10 @@ export class Hud {
   private bossPips = [...document.querySelectorAll<HTMLElement>('#boss-bar .boss-pips i')];
   private planetPill = document.getElementById('planet-pill')!;
   private planetName = new Words(this.planetPill.querySelector('b')!);
-  private planetPull = new Words(this.planetPill.querySelector('span')!);
+  private planetPull = new Words(this.planetPill.querySelector(':scope > span')!);
+  private planetLeft = new Words(this.planetPill.querySelector('em')!);
+  private popTimer = 0;
+  private hinted: SpellKind | null = null;
   private lastBossHp = -1;
   private chargeRing = document.getElementById('charge-ring')!;
   private chargeFill = this.chargeRing.querySelector<SVGCircleElement>('.fill')!;
@@ -38,6 +43,8 @@ export class Hud {
   private cueWords = new Words(this.gestureCue);
   private said: HTMLElement | null = null;
   private saidTimer = 0;
+  /** Until then (ms) the line in the middle is not for the name of a spell. */
+  private keepUntil = 0;
   private cutSvg = document.getElementById('cut-draw')!;
   private cutPaths = [...this.cutSvg.querySelectorAll('path')];
   private cutDots = [...this.cutSvg.querySelectorAll('circle')];
@@ -79,7 +86,7 @@ export class Hud {
     void s.el.offsetWidth;
     s.el.classList.add('cast');
     setTimeout(() => s.el.classList.remove('cast'), 280);
-    this.say(SPELL_INFO[k].name, SPELL_INFO[k].colour, 720);
+    if (performance.now() >= this.keepUntil) this.say(SPELL_INFO[k].name, SPELL_INFO[k].colour, 720);
     this.crosshair.classList.add('pulse');
     setTimeout(() => this.crosshair.classList.remove('pulse'), 140);
   }
@@ -125,6 +132,24 @@ export class Hud {
   /** Flash a short message where spell names appear. */
   banner(text: string, colour = '#8fd8ff'): void { this.say(text, colour, 1100); }
 
+  /** The same for news of the valley, which the next spell does not wipe away. */
+  news(text: string, seconds: number): void {
+    this.keepUntil = performance.now() + seconds * 1000;
+    this.say(text, '#ffe066', seconds * 1000);
+  }
+
+  /** What a spell is cast with, in its corner: the hand sign, or the number key. */
+  showSigns(hand: boolean): void {
+    ORDER.forEach((k, i) => { this.slots.get(k)!.el.querySelector('.key')!.textContent = hand ? SIGNS[k] : `${i + 1}`; });
+  }
+
+  /** Light up the spell that a tip is about. */
+  hint(spell: SpellKind | null): void {
+    if (spell === this.hinted) return;
+    this.hinted = spell;
+    for (const [k, s] of this.slots) s.el.classList.toggle('hint', k === spell);
+  }
+
   /** One big line in the middle. Each is its own element: a new one comes in while the one before it leaves. */
   private say(text: string, colour: string, ms: number): void {
     clearTimeout(this.saidTimer);
@@ -153,10 +178,21 @@ export class Hud {
     this.planetPill.style.setProperty('--world', colour);
     this.planetName.set(name);
     this.planetPull.set(grav);
+    this.popPlanet();
+  }
+
+  /** How many landmarks of this world still stand. */
+  setLandmarks(left: number): void {
+    this.planetLeft.set(left ? `${left} standing` : 'All down');
+    this.popPlanet();
+  }
+
+  private popPlanet(): void {
     this.planetPill.classList.remove('pop');
     void this.planetPill.offsetWidth;
     this.planetPill.classList.add('pop');
-    setTimeout(() => this.planetPill.classList.remove('pop'), 420);
+    clearTimeout(this.popTimer);
+    this.popTimer = window.setTimeout(() => this.planetPill.classList.remove('pop'), 420);
   }
 
   /** Update reactive crosshair tint/shape based on what the player is aiming at. */

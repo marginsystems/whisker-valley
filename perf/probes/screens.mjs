@@ -79,7 +79,8 @@ const QUIET = `(() => {
   };
   const name = (el) => (el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).join('.') : '')) + (el.id || !el.parentElement ? '' : ' in ' + (el.closest('[id]')?.id ?? ''));
   // Everything painted, frame by frame: what it says, how much of it shows and where it is. Words without a box of their
-  // own are where their letters are, not where the element that holds them ends.
+  // own are where their letters are, not where the element that holds them ends. A number may gain a digit, but not the
+  // room it is given.
   const range = document.createRange();
   window.__frame = () => {
     const f = { t: document.timeline.currentTime, of: {}, layout: false }; // the clock the motion runs on
@@ -91,10 +92,10 @@ const QUIET = `(() => {
     }
     for (const el of document.querySelectorAll('#menu *, #hud *, #loading *')) {
       const words = [...el.childNodes].filter((c) => c.nodeType === 3).map((c) => c.data.trim()).join(' ').trim();
-      if (!words && !el.matches('.bar, .seg i, .seg, button, .title-fold, .title-scrim, #planet-pill, #cam-wrap, #coach, .spell, .load-how')) continue;
+      if (!words && !el.matches('.bar, .seg i, .seg, button, .title-fold, .title-scrim, #planet-pill, #combo, #cam-wrap, #coach, .spell, .load-how')) continue;
       let r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
-      if (words) {
+      if (words && !/^[\\d.]+$/.test(words)) {
         const c = getComputedStyle(el);
         if (c.backgroundImage === 'none' && /^rgba\\(.*, 0\\)$/.test(c.backgroundColor)) { range.selectNodeContents(el); r = range.getBoundingClientRect(); }
       }
@@ -178,6 +179,7 @@ async function run(page, i) {
       // A tip that is on the screen slides to its new place: wait for it.
       await cdp.eval(`Promise.race([new Promise((r) => setTimeout(r, 4000)), Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => 0)))]).then(() => true)`);
     };
+    const each = async (fn) => { for (const size of sizes) { await resize(size); await fn(size); } await resize(sizes[0]); };
     await resize(sizes[0]);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: !!screen.touch, maxTouchPoints: 5 });
     await cdp.send('Network.setBlockedURLs', { urls: fail ? ['*forest.glb*'] : [] });
@@ -232,6 +234,51 @@ async function run(page, i) {
       })()`);
       for (const f of found) wrong(`${where}: ${f}`);
     };
+    /** Breaks every landmark but these. */
+    const raze = (...keep) => `(() => {
+      const { landmarks, chunks } = window.__wizard;
+      for (const l of landmarks.left.filter((l) => !${JSON.stringify(keep)}.includes(l.name))) {
+        for (const c of chunks.list.filter((c) => c.fixed && l.buildings.includes(c.from))) {
+          const at = c.object.position.clone();
+          chunks.shatter(c, at, 2, at.clone().set(0, 2, 0), 5);
+        }
+      }
+    })()`;
+    /** What a longer game shows: the count on the label, the last three landmarks, and then none. */
+    const goOn = async (signs) => {
+      if (await cdp.eval('!window.__wizard.landmarks')) return; // an older build
+      const says = async (sel, want, what) => {
+        await cdp.waitFor(`${want}.test(document.querySelector('${sel}').innerText.replace(/\\s+/g, ' ').trim()) && !document.querySelector('${sel}').getAnimations({ subtree: true }).length`, 60000).catch(() => {});
+        const line = await text(sel);
+        note(job, `${what}: "${line}"`);
+        expect(want.test(line), `${what}, but it says "${line}"`);
+      };
+      await cdp.eval('(window.__wizard.chunks.rebuild(), true)');
+      await says('#planet-pill', /1\.0G ?12 standing$/i, 'a whole valley');
+      await cdp.eval(`(${raze('Cottage', 'Crypt', 'Windmill', 'Well')}, true)`);
+      await sleep(4000); // breaking so much holds the page up, so the motion is watched on a small one
+      await act('three landmarks left', raze('Cottage', 'Crypt', 'Windmill'), 3000);
+      await says('#planet-pill', /3 standing$/i, 'the label');
+      await says('#coach', /^3 left Cottage, windmill, crypt$/, 'the tip');
+      await each(async () => { await layout('three left', HUD); await shot('15-three-left'); });
+      await cdp.eval(`(${raze('Cottage')}, true)`);
+      await sleep(4000);
+      await act('the last landmark', raze(), 4400);
+      await says('#planet-pill', /all down$/i, 'the label');
+      await says('#coach', signs, 'the way on');
+      await each(async () => {
+        await cdp.eval(`(window.__wizard.chunks.rebuild(), true)`);
+        await says('#planet-pill', /12 standing$/i, 'built again');
+        await cdp.eval(`(${raze()}, true)`);
+        await cdp.waitFor(`/valley is yours/i.test(document.querySelector('#cast-name').innerText)`, 60000).catch(() => wrong('nothing marks the end'));
+        await sleep(700);
+        // In the smallest box the big line has to share its place with the spell buttons.
+        await layout('all down', [...HUD, ...(screen.height < 300 ? [] : ['#cast-name b'])]);
+        await shot('16-all-down');
+      });
+      await cdp.eval(`(window.__wizard.chunks.rebuild(), true)`);
+      await says('#planet-pill', /12 standing$/i, 'built again');
+    };
     const HUD = ['.spell', '#planet-pill', '#coach', '#cam-wrap', '#touch-menu', '#hints > span', '#gesture-cue'];
 
     const started = Date.now();
@@ -285,6 +332,21 @@ async function run(page, i) {
         await layout('casting', HUD);
       }
       await resize(sizes[0]);
+      // Tips wait while no hand is in view, so one is shown now and then: too short to cast anything.
+      await cdp.eval(`(() => {
+        const { tracker, gesture } = window.__wizard, inject = tracker.inject.bind(tracker);
+        let hand = null;
+        tracker.inject = (f) => { hand = f ?? hand; inject(f); };
+        setInterval(() => {
+          if (!hand) return;
+          inject({ ...hand, t: performance.now() });
+          requestAnimationFrame(() => requestAnimationFrame(() => inject(null)));
+        }, 800);
+        gesture('fireball');
+        return true;
+      })()`);
+      await sleep(1600);
+      await goOn(/^Thumbs up 👍 Hold it, then walk in/);
       await act('opening the menu', ESC);
       if (check && await cdp.eval(`document.querySelector('#menu').inert`)) await act('Esc once more', ESC); // the first one only gave the mouse back
       for (const size of sizes) { await resize(size); await layout('paused', menu()); await shot('10-hand-menu'); }
@@ -309,7 +371,6 @@ async function run(page, i) {
       return;
     }
 
-    const each = async (fn) => { for (const size of sizes) { await resize(size); await fn(size); } await resize(sizes[0]); };
     await each(async () => { await layout('menu', menu()); await shot('2-menu'); });
     await act('opening the spells', click('#toggle-controls'));
     await each(async () => {
@@ -363,7 +424,10 @@ async function run(page, i) {
     note(job, `the score after two spells: ${await text('#combo .num')}`);
     if (check) await act('the sky by its key', `(dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', key: 't' })), dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyT', key: 't' })))`, 1500);
     await act('another world', `window.__wizard.setPlanet('mars')`);
+    note(job, `the label there: "${await text('#planet-pill')}"`);
+    expect(/^Crimson Ares 0\.68G/i.test(await text('#planet-pill')), 'the label does not show the name and the pull of the other world');
     await act('and home', `window.__wizard.setPlanet('meadow')`);
+    await goOn(screen.touch ? /^Black hole Tap it, then walk in/ : /^7 or B Walk into a black hole/);
     await act('opening the menu', screen.touch && check ? click('#touch-menu') : ESC);
     await each(async () => { await layout('paused', menu()); await shot('11-paused'); });
     if (check) {

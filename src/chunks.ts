@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RAPIER, type Body, type Physics } from './physics.ts';
 import { ChunkBatches, type Slot } from './chunk-batches.ts';
-import { type Part, boundsOf, computeSphere, freshCutMaterial, hullPoints, isCard, partsByMaterial, partsOf, restingCutMaterial, shardMaterial, shatterParts, splitParts, translateGeometry, vertexCount } from './slice.ts';
+import { type Part, areaOf, boundsOf, computeSphere, freshCutMaterial, hullPoints, isCard, partsByMaterial, partsOf, restingCutMaterial, shardMaterial, shatterParts, splitParts, translateGeometry, vertexCount } from './slice.ts';
 import type { Effects } from './fx/effects.ts';
 import type { Sfx } from './audio.ts';
 import { heightAt } from './world/terrain.ts';
@@ -57,6 +57,10 @@ export interface Chunk {
   hangUntil: number;
   hangVel?: THREE.Vector3;
   hangAngvel?: THREE.Vector3;
+  /** The building it is a piece of. */
+  from?: Blueprint;
+  /** Its surface, once somebody asked how much of the building stands. */
+  area?: number;
 }
 
 export interface Blueprint {
@@ -88,6 +92,8 @@ export interface SpawnOptions {
   owned?: boolean;
   /** The bounds of `parts`, when the caller has already worked them out. */
   bounds?: THREE.Box3;
+  /** The building the parts belong to. */
+  from?: Blueprint;
 }
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -105,6 +111,8 @@ export class Chunks {
   onBreak: ((pieces: number, at: THREE.Vector3) => void) | null = null;
   /** Optional hook fired when a heavy chunk slams into the ground (for camera rumble). */
   onCollapse: ((at: THREE.Vector3, extent: number) => void) | null = null;
+  /** Goes up whenever something that stands is built, cut or broken away. */
+  stoodChanges = 0;
   private byBody = new Map<Body, Chunk>();
   private time = 0;
   private blueprints: Blueprint[] = [];
@@ -112,6 +120,7 @@ export class Chunks {
   private prepared = new WeakMap<Part[], Prepared>();
   /** The blueprint each standing original building was made from. */
   private madeFrom = new Map<Chunk, Blueprint>();
+  private wholeAreas = new Map<Blueprint, number>();
   /** Heavy breaks per frame are limited so a chain reaction cannot stall a frame. */
   private breaksThisFrame = 0;
   private batches = new ChunkBatches(this.group);
@@ -124,12 +133,30 @@ export class Chunks {
 
   addBuildings(blueprints: Blueprint[]): void {
     this.blueprints.push(...blueprints);
-    for (const b of blueprints) this.madeFrom.set(this.spawn(b.parts, new THREE.Matrix4(), { name: b.name, fixed: true, stuff: b.stuff, colour: b.colour, owner: 'building' }), b);
+    for (const b of blueprints) this.madeFrom.set(this.spawn(b.parts, new THREE.Matrix4(), { name: b.name, fixed: true, stuff: b.stuff, colour: b.colour, owner: 'building', from: b }), b);
   }
 
   /** True if the named original building chunk is still standing intact. */
   hasIntact(name: string): boolean {
     return this.list.some((c) => c.alive && c.fixed && c.name === name);
+  }
+
+  /** The surface of a whole building, in square metres. */
+  whole(b: Blueprint): number {
+    let area = this.wholeAreas.get(b);
+    if (area === undefined) this.wholeAreas.set(b, area = areaOf(b.parts));
+    return area;
+  }
+
+  /** The surface of what is left standing of it. */
+  standing(b: Blueprint): number {
+    let area = 0;
+    for (const c of this.list) {
+      if (c.from !== b || !c.fixed || !c.alive) continue;
+      if (this.madeFrom.has(c)) return this.whole(b);
+      area += c.area ??= areaOf(c.parts);
+    }
+    return area;
   }
 
   /** Put every building back and clear their rubble. Buildings still standing whole are kept, not made again. */
@@ -147,7 +174,7 @@ export class Chunks {
     this.madeFrom.clear();
     for (const b of this.blueprints) {
       const kept = intact.get(b);
-      const c = kept ?? this.spawn(b.parts, new THREE.Matrix4(), { name: b.name, fixed: true, stuff: b.stuff, colour: b.colour, owner: 'building' });
+      const c = kept ?? this.spawn(b.parts, new THREE.Matrix4(), { name: b.name, fixed: true, stuff: b.stuff, colour: b.colour, owner: 'building', from: b });
       if (kept) { kept.born = this.time; kept.lastSpeed = 0; kept.still = 0; this.list.push(kept); }
       this.madeFrom.set(c, b);
       c.object.scale.setScalar(0.001);
@@ -263,7 +290,9 @@ export class Chunks {
       hangUntil: !o.fixed && o.hang ? this.time + o.hang : 0,
       hangVel: !o.fixed && o.hang ? o.vel?.clone() : undefined,
       hangAngvel: !o.fixed && o.hang ? o.angvel?.clone() : undefined,
+      from: o.from,
     };
+    if (chunk.fixed) this.stoodChanges++;
     body.ref = chunk;
     this.list.push(chunk);
     this.byBody.set(body, chunk);
@@ -424,7 +453,7 @@ export class Chunks {
         fixed, stuff: c.stuff, colour: c.colour, owner: c.owner, gen: c.gen + 1, vel, angvel,
         slip: c.fixed && !fixed ? 1.15 : 0,
         hang: shouldHang ? 0.18 : 0,
-        owned: true, bounds: box,
+        owned: true, bounds: box, from: c.from,
       }));
     }
     // Sparks and dust along the ENTIRE cut seam (not just a single center point).
@@ -540,7 +569,7 @@ export class Chunks {
       const bounds = boundsOf(parts);
       const fixed = c.fixed && this.grounded(parts, frame, bounds);
       const vel = fixed ? undefined : this.pointVelocity(sn, bounds.getCenter(new THREE.Vector3()).applyMatrix4(frame)).addScaledVector(dv, 0.15);
-      out.push(this.spawn(parts, frame, { fixed, stuff: c.stuff, colour: c.colour, owner: c.owner, gen: c.gen + 1, vel, owned: true, bounds }));
+      out.push(this.spawn(parts, frame, { fixed, stuff: c.stuff, colour: c.colour, owner: c.owner, gen: c.gen + 1, vel, owned: true, bounds, from: c.from }));
     }
     for (const parts of shatterParts(inside, count, undefined, glow)) out.push(this.spawnFlying(c, sn, parts, frame, at, dv, burst));
     this.fx.chips(at, c.colour, 40, 8 + burst * 0.4);
@@ -577,6 +606,7 @@ export class Chunks {
     this.madeFrom.delete(c);
     if (!c.alive) return;
     c.alive = false;
+    if (c.fixed) this.stoodChanges++;
     this.physics.remove(c.body);
     this.byBody.delete(c.body);
     this.batches.remove(c.slots);

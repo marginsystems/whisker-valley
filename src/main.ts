@@ -16,7 +16,8 @@ import { createPost } from './fx/post.ts';
 import { Effects, randomInSphere } from './fx/effects.ts';
 import { Destructibles, placeDestructibles } from './destructibles.ts';
 import { Chunks } from './chunks.ts';
-import { coolCuts } from './slice.ts';
+import { Landmarks, FEW } from './landmarks.ts';
+import { boundsOf, coolCuts } from './slice.ts';
 import { shareDownloads } from './downloads.ts';
 import { drawn } from './drawn.ts';
 import { Player } from './player.ts';
@@ -153,6 +154,8 @@ async function main(): Promise<void> {
   for (const b of town.buildings) for (const p of b.parts) patchValleyMaterial(p.material);
   chunks.addBuildings(town.buildings);
   scene.add(chunks.group);
+  const landmarks = new Landmarks(town.buildings, chunks);
+  const sites = new Map(landmarks.all.map((l) => [l, boundsOf(l.buildings.flatMap((b) => b.parts))]));
   const creatures = new ValleyCreatures(fx, sfx, chunks);
   scene.add(creatures.group);
   const props = new Destructibles(kit, physics, fx, sfx, chunks);
@@ -178,6 +181,8 @@ async function main(): Promise<void> {
   });
   const hud = new Hud(chain);
   const coach = new Coach();
+  let standing = landmarks.all.length;
+  hud.setLandmarks(standing);
   // Only the player's own breaks count: rubble that settles behind the menu does not.
   let counting = false;
   chunks.onBreak = (pieces) => { if (counting) hud.addBreak(pieces, now); };
@@ -418,6 +423,7 @@ async function main(): Promise<void> {
       tracker.stop();
     }
     handMode = withHand;
+    hud.showSigns(handMode);
     handAt = performance.now();
     status.classList.remove('show');
     camWrap.classList.toggle('off', !handMode || !showCam);
@@ -552,7 +558,7 @@ async function main(): Promise<void> {
     getInstancerStats: () => instancer.stats(),
     setBounceEnabled: (on: boolean) => bounce.setEnabled(on),
     warp: () => warpToNextPlanet(5),
-    player, camera, props, chunks, spells, ground, gestures, renderer, scene, post, fx, creatures, lighting, monuments,
+    player, camera, props, chunks, landmarks, spells, ground, gestures, renderer, scene, post, fx, creatures, lighting, monuments,
     slash: (x: number, y: number, dx: number, dy: number) => cast('cleave', { x: dx, y: dy }, 0.6, { x, y }),
     look: (yaw: number, pitch: number) => { player.yaw = yaw; player.pitch = pitch; },
     steer,
@@ -590,6 +596,14 @@ async function main(): Promise<void> {
   let stepDustTimer = 0;
   let splashTimer = 0;
   let portalCooldown = 0;
+  let stoodSeen = chunks.stoodChanges;
+  /** Landmarks that came down and are still to be told, one at a time. */
+  const fallen: string[] = [];
+  let newsAt = 0;
+  let celebrated = false;
+  /** Golden light rises over every landmark until then. */
+  let goldUntil = 0;
+  let goldTimer = 0;
   /** When a hand was last of use, ms: the casting hand was seen, or the other one was walking. */
   let handAt = 0;
   let frameCount = 0;
@@ -597,6 +611,54 @@ async function main(): Promise<void> {
   const sunWorldTmp = new THREE.Vector3();
   const petalCol = new THREE.Color(1.6, 1.15, 1.35);
   const dewCol = new THREE.Color(1.85, 2.35, 2.85);
+  const goldCol = new THREE.Color(2.6, 1.75, 0.5);
+  /** What came down since the last frame, or was put back: the count, the tips, a line and a chime for each, and one for the last. */
+  const watchLandmarks = (): void => {
+    if (chunks.stoodChanges !== stoodSeen) {
+      stoodSeen = chunks.stoodChanges;
+      for (const l of landmarks.look()) fallen.push(l.name);
+      const left = landmarks.left.map((l) => l.name);
+      if (left.length !== standing) {
+        if (left.length > standing) { fallen.length = 0; goldUntil = 0; }
+        if (left.length) celebrated = false;
+        standing = left.length;
+        hud.setLandmarks(standing);
+        if (standing) coach.stands(left);
+      }
+    }
+    if (now < newsAt) return;
+    // A big spell can take several at once: more than two are told together.
+    const name = fallen.length > 2 ? `${fallen.splice(0).length} landmarks` : fallen.shift();
+    if (name) {
+      hud.news(`${name} down`, 1.3);
+      // A little higher for each one.
+      sfx.chime(0.8 + 0.6 * (1 - (standing + fallen.length) / landmarks.all.length));
+      newsAt = now + 1.3;
+    } else if (!standing && !celebrated) {
+      celebrated = true;
+      coach.stands([]);
+      hud.news('The valley is yours', 2.8);
+      sfx.fanfare();
+      fx.punch(0.22, 0.2, 0.1, 0.08, 0xffdf9a);
+      goldUntil = now + 6;
+    }
+  };
+  /** The last few landmarks are hard to find between the trees: golden light rises over them. At the end, over all of them. */
+  const showGold = (dt: number): void => {
+    const party = now < goldUntil;
+    if (!party && (standing > FEW || !standing)) return;
+    goldTimer += dt;
+    if (goldTimer < 0.12) return;
+    goldTimer = 0;
+    for (const l of party ? landmarks.all : landmarks.left) {
+      const { min, max } = sites.get(l)!;
+      fx.glow.spawn({
+        pos: new THREE.Vector3(THREE.MathUtils.lerp(min.x, max.x, Math.random()), min.y + (max.y - min.y) * (0.3 + Math.random() * 0.7), THREE.MathUtils.lerp(min.z, max.z, Math.random())),
+        vel: new THREE.Vector3((Math.random() - 0.5) * 0.5, 4 + Math.random() * 2.5, (Math.random() - 0.5) * 0.5),
+        life: 4 + Math.random(), size: 1, sizeEnd: 0.3, colour: goldCol,
+      });
+    }
+  };
   const CHARGE_COL: Record<SpellKind, THREE.Color> = {
     cleave: new THREE.Color(0.7, 2.2, 4.0),
     fireball: new THREE.Color(4.2, 1.7, 0.35),
@@ -782,6 +844,7 @@ async function main(): Promise<void> {
     chunks.update(gdt);
     coolCuts(gdt);
     spells.update(gdt);
+    if (playing) { watchLandmarks(); showGold(gdt); }
     fx.update(dt, gdt, camera);
     post.impact.uniforms['uTravel']!.value = player.updateCamera(camera, dt, fx.shakeOffset, fx.shakeRot, fx.fov());
     // Smooth cinematic aerial sweep across the sunlit valley while on the title screen, swooping into the wizard on Play!
@@ -1031,6 +1094,7 @@ async function main(): Promise<void> {
     if (touch.looked) coach.did('look');
     if (chain.count >= 60) coach.did('chain');
     coach.update(dt, playing && !noHand);
+    hud.hint(coach.spell);
     hud.update(now);
 
     fx.glow.setViewportHeight(renderer.domElement.height);
