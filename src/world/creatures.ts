@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { heightAt, STREAM_HALF_WIDTH, streamInfo } from './terrain.ts';
+import { heightAt } from './terrain.ts';
 import type { PlanetId } from './sky.ts';
 import { mulberry32, damp } from '../util.ts';
 import type { Effects } from '../fx/effects.ts';
 import { randomInSphere } from '../fx/effects.ts';
 import type { Sfx } from '../audio.ts';
 import type { SpellKind } from '../hand/gestures.ts';
-import type { Chunks } from '../chunks.ts';
+import { MeadowCats, lerpAngle, type MeadowCat } from './meadow-cats.ts';
+import { GiantCat } from './giant-cat.ts';
 import { REMIX } from '../remix.config.ts';
 
 export interface CreatureEvent {
@@ -68,28 +69,6 @@ interface MoonBunny {
   hopPhase: number;
 }
 
-interface Sheep {
-  root: THREE.Group;
-  body: THREE.Group;
-  woolGroup: THREE.Group;
-  head: THREE.Group;
-  legs: THREE.Mesh[];
-  eyes: THREE.Mesh[];
-  golden: boolean;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-  rotY: number;
-  spin: THREE.Vector3;
-  home: THREE.Vector3;
-  target: THREE.Vector3;
-  state: 'graze' | 'wander' | 'flee' | 'flying';
-  timer: number;
-  shearedUntil: number;
-  electroUntil: number;
-  hopPhase: number;
-  baaCooldown: number;
-}
-
 interface Chicken {
   root: THREE.Group;
   leftWing: THREE.Mesh;
@@ -106,82 +85,65 @@ interface Chicken {
   cluckCooldown: number;
 }
 
-interface Guardian {
-  root: THREE.Group;
-  torso: THREE.Group;
-  head: THREE.Group;
-  leftArm: THREE.Group;
-  rightArm: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  eyeMat: THREE.MeshStandardMaterial;
-  coreMat: THREE.MeshStandardMaterial;
-  home: THREE.Vector3;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-  rotY: number;
-  hp: number;
-  maxHp: number;
-  state: 'sleep' | 'wake' | 'chase' | 'slam' | 'stagger' | 'dead';
-  timer: number;
-  slamCooldown: number;
-  slammed: boolean;
-  walkPhase: number;
-  lastStepSign: number;
-  hitFlash: number;
-}
-
 /**
- * Living reactive valley creatures & enchanted world toys:
- *  - 14 fluffy cartoon meadow sheep (including 1 rare Golden Sheep!) with herd
- *    domino panic, stream splashes, Cleave wool shearing, and Lightning electro-poof!
- *  - 8 feisty village chickens with fluttering feather bursts & ambient clucking.
- *  - 1 slumbering Ancient Stone Guardian mini-boss with telegraphed ground-slam
- *    shockwaves, boss HP tracking, and physical rubble shattering!
- *  - 3 Giant Enchanted Bouncy Fairy Toadstools that BOING the wizard skyward!
- *  - 5 Volatile Arcane Mana Crystals that chain-detonate in neon novas!
+ * Everything alive in the valley, and the toys that grow there:
+ *  - The cats of the meadow (src/world/meadow-cats.ts), one of them golden.
+ *  - Old Mossback, the giant cat that sleeps beside the path (src/world/giant-cat.ts).
+ *  - Village chickens, the slimes of the second world, the jellyfish and bunnies of the third.
+ *  - Giant toadstools that throw the wizard into the air, and crystals that set each other off.
  */
 export class ValleyCreatures {
   readonly group = new THREE.Group();
   onEvent: ((ev: CreatureEvent) => void) | null = null;
   onPlayerLaunch: ((vel: THREE.Vector3, featherSec?: number) => void) | null = null;
+  onPlayerPush: ((dx: number, dz: number) => void) | null = null;
   onCrystalNova: ((at: THREE.Vector3) => void) | null = null;
   onCrystalsChanged: ((alive: boolean[]) => void) | null = null;
   private meadowGroup = new THREE.Group();
   private marsGroup = new THREE.Group();
   private aetherGroup = new THREE.Group();
   private planet: PlanetId = 'meadow';
-  private sheep: Sheep[] = [];
+  private meadowCats: MeadowCats;
   private chickens: Chicken[] = [];
   private slimes: MarsSlime[] = [];
   private jellies: CosmicJelly[] = [];
   private bunnies: MoonBunny[] = [];
   private toadstools: Toadstool[] = [];
   private toadCapMat!: THREE.MeshStandardMaterial;
-  private guardianStoneMat!: THREE.MeshStandardMaterial;
-  private guardianMossMat!: THREE.MeshStandardMaterial;
   private crystals: ArcaneCrystal[] = [];
-  private guardian: Guardian;
+  readonly giant: GiantCat;
   private time = 0;
   private ambientTimer = 4.5;
 
-  constructor(private fx: Effects, private sfx: Sfx, private chunks: Chunks) {
+  constructor(private fx: Effects, private sfx: Sfx) {
     this.group.name = 'creatures';
     this.group.add(this.meadowGroup, this.marsGroup, this.aetherGroup);
     this.marsGroup.visible = false;
     this.aetherGroup.visible = false;
     const rand = mulberry32(2026);
-    this.spawnSheep(rand);
+    const say = (banner: string, colour: string): void => this.onEvent?.({ banner, colour });
+    this.meadowCats = new MeadowCats(fx, sfx, say, rand);
+    this.meadowGroup.add(this.meadowCats.pack.mesh);
     this.spawnChickens(rand);
     this.spawnMarsSlimes(rand);
     this.spawnAetherLife(rand);
     this.spawnToadstools(rand);
     this.spawnCrystals(rand);
-    this.guardian = this.createGuardian(...REMIX.guardian.spot);
-    this.group.add(this.guardian.root);
+    this.giant = new GiantCat(fx, sfx, say);
+    this.group.add(this.giant.pack.mesh);
+    this.syncCats();
   }
 
-  /** Swap active planet life forms & Guardian/toadstool theme cleanly (zero reload!). */
+  /** The small cats. */
+  get cats(): MeadowCat[] { return this.meadowCats.list; }
+
+  /** Once a frame, after everything has moved: hands the bones of the cats to the shader. */
+  syncCats(): void {
+    if (this.planet === 'meadow') this.meadowCats.pack.sync();
+    this.giant.pack.sync();
+  }
+
+  /** The life of another world comes in, and the giant cat and the toadstools change their colors. */
   setPlanet(p: PlanetId): void {
     this.planet = p;
     this.meadowGroup.visible = p === 'meadow';
@@ -194,15 +156,14 @@ export class ValleyCreatures {
     } else {
       this.toadCapMat.color.setHex(0x38d8ff); this.toadCapMat.emissive.setHex(0x2850e8);
     }
-    this.guardianStoneMat.color.setHex(REMIX.worlds[p].stone);
-    this.guardianMossMat.color.setHex(REMIX.worlds[p].moss);
-    this.reset();
+    this.giant.setPlanet(p);
+    this.reset(true);
   }
 
-  /** Live mini-boss telemetry for the HUD bar. */
-  guardianStatus(): { awake: boolean; hp: number; maxHp: number; dead: boolean } {
-    const g = this.guardian;
-    return { awake: g.state !== 'sleep' && g.state !== 'dead', hp: Math.max(0, g.hp), maxHp: g.maxHp, dead: g.state === 'dead' };
+  /** The giant cat, for the bar on the screen. */
+  giantStatus(): { awake: boolean; hp: number; maxHp: number; beaten: boolean } {
+    const g = this.giant;
+    return { awake: g.awake, hp: Math.max(0, g.hp), maxHp: g.maxHp, beaten: g.state === 'beaten' };
   }
 
   /** Current alive mask of the 5 Arcane Mana Crystals (drives live bounce emitters). */
@@ -210,13 +171,13 @@ export class ValleyCreatures {
     return this.crystals.map((cr) => cr.alive);
   }
 
-  /** Fast ray check so the crosshair subtly reacts when aiming at the Guardian, a crystal, or a creature. */
+  /** Fast ray check so the crosshair subtly reacts when aiming at the giant cat, a crystal, or a creature. */
   aimQuery(origin: THREE.Vector3, dir: THREE.Vector3, maxDist = 48): CreatureAimKind {
-    const g = this.guardian;
-    if (g.state !== 'dead') {
-      const gp = g.pos.clone().add(new THREE.Vector3(0, 2.0, 0));
+    const g = this.giant;
+    if (g.state !== 'beaten') {
+      const gp = g.pos.clone().add(new THREE.Vector3(0, REMIX.giantCat.size * (g.asleep ? 0.32 : 0.6), 0));
       const t = gp.clone().sub(origin).dot(dir);
-      if (t > 1 && t < maxDist && gp.distanceTo(origin.clone().addScaledVector(dir, t)) < 1.9) return 'boss';
+      if (t > 1 && t < maxDist && gp.distanceTo(origin.clone().addScaledVector(dir, t)) < REMIX.giantCat.size * 0.55) return 'boss';
     }
     for (const cr of this.crystals) {
       if (!cr.alive) continue;
@@ -224,8 +185,8 @@ export class ValleyCreatures {
       const t = cp.clone().sub(origin).dot(dir);
       if (t > 1 && t < maxDist && cp.distanceTo(origin.clone().addScaledVector(dir, t)) < 1.05) return 'crystal';
     }
-    for (const s of this.sheep) {
-      const sp = s.pos.clone().add(new THREE.Vector3(0, 0.7, 0));
+    for (const s of this.cats) {
+      const sp = s.pos.clone().add(new THREE.Vector3(0, 0.6, 0));
       const t = sp.clone().sub(origin).dot(dir);
       if (t > 1 && t < maxDist && sp.distanceTo(origin.clone().addScaledVector(dir, t)) < 0.85) return 'creature';
     }
@@ -466,116 +427,6 @@ export class ValleyCreatures {
     }
   }
 
-  // ---- Sheep ---------------------------------------------------------------
-
-  private spawnSheep(rand: () => number): void {
-    const woolMat = new THREE.MeshStandardMaterial({ color: REMIX.sheep.woolColor, roughness: 0.94 });
-    const goldWoolMat = new THREE.MeshStandardMaterial({ color: REMIX.sheep.goldenColor, emissive: 0xffa818, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.45 });
-    const pinkMat = new THREE.MeshStandardMaterial({ color: REMIX.sheep.skinColor, roughness: 0.85 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: REMIX.sheep.faceColor, roughness: 0.85 });
-    const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-
-    // Pre-build ONE merged fluffy wool geometry (cuts 126 draw calls -> 14 draw calls!)
-    const puffDefs: [number, number, number, number][] = [
-      [0, 0.04, 0, 0.44], [0, 0.06, 0.28, 0.36], [0, 0.05, -0.28, 0.35],
-      [0.24, 0.06, 0.08, 0.3], [-0.24, 0.06, 0.08, 0.3],
-      [0.22, 0.04, -0.14, 0.28], [-0.22, 0.04, -0.14, 0.28],
-      [0, 0.25, 0.02, 0.32], [0, 0.02, -0.46, 0.16],
-    ];
-    const puffGeos = puffDefs.map(([px, py, pz, r]) => {
-      const g = new THREE.IcosahedronGeometry(r, 1);
-      g.translate(px, py, pz);
-      return g;
-    });
-    const mergedWoolGeo = mergeGeometries(puffGeos);
-    for (const g of puffGeos) g.dispose();
-
-    // Pastures dotted around spawn meadow, windmill, cottage, and ruins!
-    const spots = REMIX.sheep.spots;
-    spots.forEach(([x, z], idx) => {
-      const golden = idx === REMIX.sheep.goldenOne; // One shimmering rare Golden Sheep right near the sunlit path!
-      const root = new THREE.Group();
-      const body = new THREE.Group();
-      body.position.y = 0.56;
-      root.add(body);
-
-      // Skinny pink shorn body underneath (only visible when Cleave shears off the wool!)
-      const pinkBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.48, 6, 10), pinkMat);
-      pinkBody.rotation.z = Math.PI / 2;
-      pinkBody.rotation.y = Math.PI / 2;
-      pinkBody.castShadow = true;
-      body.add(pinkBody);
-
-      // Single merged fluffy cloud wool mesh!
-      const woolGroup = new THREE.Group();
-      const wm = golden ? goldWoolMat : woolMat;
-      const woolMesh = new THREE.Mesh(mergedWoolGeo, wm);
-      woolMesh.castShadow = true;
-      woolMesh.receiveShadow = true;
-      woolGroup.add(woolMesh);
-      body.add(woolGroup);
-
-      // Cute articulated head with floppy ears & big expressive cartoon eyes
-      const head = new THREE.Group();
-      head.position.set(0, 0.22, 0.52);
-      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), darkMat);
-      skull.scale.set(0.95, 0.9, 1.25);
-      skull.castShadow = true;
-      head.add(skull);
-      const topTuft = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 1), wm);
-      topTuft.position.set(0, 0.18, -0.02);
-      head.add(topTuft);
-      for (const s of [-1, 1]) {
-        const ear = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.07, 0.09), darkMat);
-        ear.position.set(s * 0.22, 0.05, -0.04);
-        ear.rotation.z = -s * 0.45;
-        head.add(ear);
-      }
-      const eyes: THREE.Mesh[] = [];
-      for (const s of [-1, 1]) {
-        const ew = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), eyeWhite);
-        ew.position.set(s * 0.12, 0.06, 0.18);
-        const ep = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), pupilMat);
-        ep.position.set(0, 0, 0.048);
-        ew.add(ep);
-        head.add(ew);
-        eyes.push(ew);
-      }
-      body.add(head);
-
-      // 4 little legs
-      const legs: THREE.Mesh[] = [];
-      const legGeo = new THREE.CylinderGeometry(0.055, 0.045, 0.48, 6);
-      legGeo.translate(0, -0.24, 0);
-      for (const [lx, lz] of [[-0.18, 0.24], [0.18, 0.24], [-0.18, -0.24], [0.18, -0.24]] as const) {
-        const leg = new THREE.Mesh(legGeo, darkMat);
-        leg.position.set(lx, -0.08, lz);
-        leg.castShadow = true;
-        body.add(leg);
-        legs.push(leg);
-      }
-
-      const y = heightAt(x, z);
-      const pos = new THREE.Vector3(x, y, z);
-      root.position.copy(pos);
-      const rotY = rand() * Math.PI * 2;
-      root.rotation.y = rotY;
-      this.meadowGroup.add(root);
-
-      this.sheep.push({
-        root, body, woolGroup, head, legs, eyes, golden,
-        pos, vel: new THREE.Vector3(), rotY, spin: new THREE.Vector3(),
-        home: pos.clone(), target: pos.clone(),
-        state: rand() < 0.5 ? 'graze' : 'wander',
-        timer: 1 + rand() * 4,
-        shearedUntil: 0, electroUntil: 0,
-        hopPhase: rand() * Math.PI * 2,
-        baaCooldown: 2 + rand() * 8,
-      });
-    });
-  }
-
   // ---- Chickens ------------------------------------------------------------
 
   private spawnChickens(rand: () => number): void {
@@ -637,94 +488,10 @@ export class ValleyCreatures {
     });
   }
 
-  // ---- Slumbering Ancient Stone Guardian Golem -----------------------------
-
-  private createGuardian(x: number, z: number): Guardian {
-    const root = new THREE.Group();
-    const stoneMat = new THREE.MeshStandardMaterial({ color: REMIX.worlds.meadow.stone, roughness: 0.92, flatShading: true });
-    const mossMat = new THREE.MeshStandardMaterial({ color: REMIX.worlds.meadow.moss, roughness: 0.95, flatShading: true });
-    this.guardianStoneMat = stoneMat;
-    this.guardianMossMat = mossMat;
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x78e2ff, emissive: 0x3eb8ff, emissiveIntensity: 1.4, roughness: 0.2 });
-    const coreMat = new THREE.MeshStandardMaterial({ color: 0x9ceeff, emissive: 0x48c6ff, emissiveIntensity: 1.8, roughness: 0.2 });
-
-    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.35, 0.72), stoneMat);
-    leftLeg.position.set(-0.58, 0.68, 0);
-    leftLeg.castShadow = leftLeg.receiveShadow = true;
-    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.35, 0.72), stoneMat);
-    rightLeg.position.set(0.58, 0.68, 0);
-    rightLeg.castShadow = rightLeg.receiveShadow = true;
-    root.add(leftLeg, rightLeg);
-
-    const torso = new THREE.Group();
-    torso.position.y = 1.45;
-    const chest = new THREE.Mesh(new THREE.DodecahedronGeometry(1.18, 0), stoneMat);
-    chest.scale.set(1.12, 1.05, 0.85);
-    chest.position.y = 0.85;
-    chest.castShadow = chest.receiveShadow = true;
-    const mossCap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), mossMat);
-    mossCap.scale.set(1.25, 0.45, 0.95);
-    mossCap.position.set(0, 1.55, -0.05);
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), coreMat);
-    core.position.set(0, 0.95, 0.88);
-    torso.add(chest, mossCap, core);
-
-    const head = new THREE.Group();
-    head.position.set(0, 1.95, 0.25);
-    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.82, 0.88), stoneMat);
-    cranium.castShadow = true;
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 0.98), mossMat);
-    brow.position.y = 0.38;
-    head.add(cranium, brow);
-    for (const s of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.13, 0.14), eyeMat);
-      eye.position.set(s * 0.23, 0.04, 0.42);
-      head.add(eye);
-    }
-    torso.add(head);
-
-    const makeArm = (side: number): THREE.Group => {
-      const arm = new THREE.Group();
-      arm.position.set(side * 1.48, 1.35, 0);
-      const shoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), mossMat);
-      shoulder.castShadow = true;
-      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.48, 0.72), stoneMat);
-      forearm.position.set(side * 0.08, -0.92, 0.1);
-      forearm.castShadow = true;
-      const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.56, 0), stoneMat);
-      fist.position.set(side * 0.1, -1.78, 0.18);
-      fist.castShadow = true;
-      arm.add(shoulder, forearm, fist);
-      return arm;
-    };
-    const leftArm = makeArm(-1);
-    const rightArm = makeArm(1);
-    torso.add(leftArm, rightArm);
-    root.add(torso);
-
-    const y = heightAt(x, z);
-    const pos = new THREE.Vector3(x, y, z);
-    root.position.copy(pos);
-    return {
-      root, torso, head, leftArm, rightArm, leftLeg, rightLeg, eyeMat, coreMat,
-      home: pos.clone(), pos, vel: new THREE.Vector3(), rotY: 2.5,
-      hp: REMIX.guardian.health, maxHp: REMIX.guardian.health, state: 'sleep', timer: 0, slamCooldown: 0, slammed: false, walkPhase: 0, lastStepSign: 1, hitFlash: 0,
-    };
-  }
-
-  /** Reset all creatures peacefully back to home (called on R). */
-  reset(): void {
-    for (const s of this.sheep) {
-      s.pos.copy(s.home);
-      s.vel.set(0, 0, 0);
-      s.state = 'graze';
-      s.shearedUntil = 0;
-      s.electroUntil = 0;
-      s.woolGroup.visible = true;
-      s.woolGroup.scale.setScalar(1);
-      s.root.position.copy(s.pos);
-      s.root.rotation.set(0, s.rotY, 0);
-    }
+  /** Everybody back home. `atOnce` when nobody can see it, behind the flash of a new world. */
+  reset(atOnce = false): void {
+    this.meadowCats.reset(atOnce);
+    this.giant.reset(atOnce);
     for (const c of this.chickens) {
       c.pos.copy(c.home);
       c.vel.set(0, 0, 0);
@@ -746,20 +513,6 @@ export class ValleyCreatures {
       m.cooldown = 0;
       m.cap.scale.set(1, 1, 1);
     }
-    const g = this.guardian;
-    g.pos.copy(g.home);
-    g.vel.set(0, 0, 0);
-    g.hp = g.maxHp;
-    g.state = 'sleep';
-    g.slamCooldown = 0;
-    g.slammed = false;
-    g.root.visible = true;
-    g.root.position.copy(g.pos);
-    g.root.scale.setScalar(1);
-    g.eyeMat.color.setHex(0x78e2ff);
-    g.eyeMat.emissive.setHex(0x3eb8ff);
-    g.eyeMat.emissiveIntensity = 1.4;
-    g.coreMat.emissive.setHex(0x48c6ff);
   }
 
   /** React hilariously to ANY cast spell! */
@@ -767,78 +520,7 @@ export class ValleyCreatures {
     const centre = spell === 'push' ? origin.clone().lerp(target, 0.35) : target;
     const hitR = spell === 'zenith' ? 28 : spell === 'meteor' ? 18 : spell === 'cleave' ? 14 : Math.max(8, radius);
 
-    // ---- Sheep reactions (Earth Meadow) ----
-    let shearedAny = false;
-    if (this.planet === 'meadow') for (const s of this.sheep) {
-      // Check both distance to target AND proximity to beam/slash segment
-      const dTarget = s.pos.distanceTo(centre);
-      const dSeg = distPointToSegment(s.pos, origin, target);
-      const d = spell === 'cleave' || spell === 'bolt' || spell === 'push' ? Math.min(dTarget, dSeg) : dTarget;
-      if (d > hitR) continue;
-
-      if (spell === 'cleave' && d < 6.5 && this.time > s.shearedUntil) {
-        // Cartoon Cleave wool shear!!
-        s.shearedUntil = this.time + REMIX.sheep.regrowSeconds;
-        s.woolGroup.visible = false;
-        s.state = 'flee';
-        s.timer = 4.5;
-        const away = s.pos.clone().sub(playerPos).setY(0).normalize();
-        s.vel.set(away.x * 7.5, 4.2, away.z * 7.5);
-        this.sfx.shearPoof(s.pos);
-        // Fluffy wool puff cloud!
-        const tuftCol = s.golden ? new THREE.Color(4.5, 3.2, 0.5) : new THREE.Color(0.98, 0.96, 0.92);
-        for (let i = 0; i < 24; i++) {
-          this.fx.smoke.spawn({
-            pos: s.pos.clone().add(new THREE.Vector3(0, 0.7, 0)).add(randomInSphere(new THREE.Vector3(), 0.5)),
-            vel: randomInSphere(new THREE.Vector3(), 3.6).add(new THREE.Vector3(0, 3.2, 0)),
-            life: 1.6 + Math.random() * 0.9,
-            size: 0.42, sizeEnd: 0.18, colour: tuftCol, alpha: 0.9, gravity: 1.5, drag: 1.8,
-          });
-        }
-        if (s.golden) {
-          this.goldenFireworks(s.pos);
-        } else if (!shearedAny) {
-          shearedAny = true;
-          this.onEvent?.({ banner: REMIX.sheep.shearedText, colour: '#ffb3c1' });
-        }
-        continue;
-      }
-
-      if (spell === 'bolt' && d < 10) {
-        // Electro-poof sheep!!
-        s.electroUntil = this.time + 6;
-        s.woolGroup.visible = true;
-        s.woolGroup.scale.setScalar(1.42);
-        this.fx.sparks(s.pos.clone().add(new THREE.Vector3(0, 0.7, 0)), new THREE.Color(1.4, 3.0, 6.2), 26, 9, 0.25, 4);
-      }
-
-      // Launch flying ragdoll sheep!!
-      const fall = 1 - Math.min(1, d / hitR);
-      const out = s.pos.clone().sub(centre).setY(0);
-      if (out.lengthSq() < 0.01) out.set(Math.random() - 0.5, 0, Math.random() - 0.5);
-      out.normalize();
-      const power = spell === 'zenith' ? 24 : spell === 'meteor' ? 18 : spell === 'push' ? 16 : 13;
-      s.vel.set(out.x * (6 + power * fall), 7 + power * 0.85 * fall, out.z * (6 + power * fall));
-      s.spin.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 14);
-      s.state = 'flying';
-      s.timer = 3.5;
-      if (s.baaCooldown <= 0) {
-        this.sfx.sheepBaa(true, s.pos);
-        s.baaCooldown = 0.9;
-      }
-      if (s.golden) this.goldenFireworks(s.pos);
-      // Herd domino panic: nearby sheep freak out & scatter too!
-      for (const other of this.sheep) {
-        if (other !== s && other.state !== 'flying' && other.pos.distanceTo(s.pos) < 9.5) {
-          other.state = 'flee';
-          other.timer = 3.2 + Math.random() * 1.5;
-          if (other.baaCooldown <= 0 && Math.random() < 0.45) {
-            this.sfx.sheepBaa(false, other.pos);
-            other.baaCooldown = 1.8;
-          }
-        }
-      }
-    }
+    if (this.planet === 'meadow') this.meadowCats.onSpell(spell, centre, hitR, playerPos, (p) => distPointToSegment(p, origin, target));
 
     // ---- Volatile Arcane Mana Crystal chain-detonations! ----
     for (const cr of this.crystals) {
@@ -926,82 +608,9 @@ export class ValleyCreatures {
       }
     }
 
-    // ---- Ancient Stone Guardian awakening & combat! ----
-    const g = this.guardian;
-    if (g.state === 'dead') return;
-    const dg = Math.min(g.pos.distanceTo(centre), distPointToSegment(g.pos.clone().add(new THREE.Vector3(0, 2, 0)), origin, target));
-    const directHit = dg < (spell === 'zenith' ? 22 : spell === 'meteor' ? 12 : 6.2);
-    const disturb = g.state === 'sleep' && dg < REMIX.guardian.wakeDistance;
-    if (directHit) {
-      const dmg = spell === 'zenith' ? 5 : spell === 'meteor' ? 2 : 1;
-      g.hp -= dmg;
-      g.hitFlash = 0.35;
-      this.fx.sparks(g.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), new THREE.Color(1.4, 2.8, 5.2), 36, 12, 0.32, 7);
-      this.fx.chips(g.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), new THREE.Color(0.55, 0.57, 0.58), 24, 10);
-      if (g.hp <= 0) {
-        g.state = 'dead';
-        // Burst the Guardian's massive stone torso, head & fists into real tumbling physics chunks!
-        const stoneCol = new THREE.Color(0.46, 0.50, 0.44);
-        const bodyParts: THREE.Object3D[] = [g.head, g.leftArm, g.rightArm, g.leftLeg, g.rightLeg, g.torso];
-        for (const piece of bodyParts) {
-          const vel = randomInSphere(new THREE.Vector3(), 9).add(new THREE.Vector3(0, 8 + Math.random() * 6, 0));
-          const ang = randomInSphere(new THREE.Vector3(), 7);
-          this.chunks.spawnObject(piece, 'stone', stoneCol, vel, ang);
-        }
-        g.root.visible = false;
-        this.sfx.guardianStomp(g.pos);
-        this.sfx.fanfare();
-        this.fx.fireBurst(g.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), 5.5);
-        this.fx.sparks(g.pos.clone().add(new THREE.Vector3(0, 2.5, 0)), new THREE.Color(1.2, 3.2, 6.0), 80, 16, 0.38, 6);
-        this.fx.shake(0.95);
-        this.onEvent?.({ banner: REMIX.guardian.fallText, colour: '#8fd8ff' });
-      } else {
-        const wasSleep = g.state === 'sleep';
-        g.state = 'stagger';
-        g.timer = 0.55;
-        const knock = g.pos.clone().sub(centre).setY(0).normalize();
-        g.vel.set(knock.x * 8, 3.2, knock.z * 8);
-        this.wakeGuardianVisuals(g);
-        this.sfx.guardianStomp(g.pos);
-        if (wasSleep) this.onEvent?.({ banner: REMIX.guardian.wakeText, colour: '#ffae42' });
-      }
-    } else if (disturb) {
-      g.state = 'wake';
-      g.timer = 0.85;
-      this.wakeGuardianVisuals(g);
-      this.sfx.guardianStomp(g.pos);
-      this.fx.shakeAt(g.pos, playerPos, 0.55, 45);
-      this.onEvent?.({ banner: REMIX.guardian.wakeText, colour: '#ffae42' });
-    }
-  }
-
-  private wakeGuardianVisuals(g: Guardian): void {
-    g.eyeMat.color.setHex(0xffd24d);
-    g.eyeMat.emissive.setHex(0xff6b1a);
-    g.eyeMat.emissiveIntensity = 4.2;
-    g.coreMat.emissive.setHex(0xff8c1a);
-    g.coreMat.emissiveIntensity = 3.8;
-  }
-
-  private goldenFireworks(at: THREE.Vector3): void {
-    this.sfx.fanfare();
-    this.onEvent?.({ banner: REMIX.sheep.goldenText, colour: '#ffe066' });
-    const cols = [
-      new THREE.Color(5, 3.8, 0.5),
-      new THREE.Color(4.5, 1.2, 3.5),
-      new THREE.Color(0.8, 3.5, 5.0),
-      new THREE.Color(1.2, 4.5, 1.8),
-    ];
-    for (let i = 0; i < 65; i++) {
-      this.fx.glow.spawn({
-        pos: at.clone().add(new THREE.Vector3(0, 1.2, 0)),
-        vel: randomInSphere(new THREE.Vector3(), 9).add(new THREE.Vector3(0, 10, 0)),
-        life: 0.9 + Math.random() * 0.7,
-        size: 0.45, sizeEnd: 0,
-        colour: cols[i % cols.length]!,
-        gravity: 7, drag: 1.2,
-      });
-    }
+    // ---- The giant cat ----
+    const g = this.giant, dg = Math.min(g.pos.distanceTo(centre), distPointToSegment(g.pos.clone().add(new THREE.Vector3(0, 2, 0)), origin, target));
+    g.onSpell(dg, spell === 'zenith' ? 22 : spell === 'meteor' ? 12 : 6.2, spell === 'zenith' ? 5 : spell === 'meteor' ? 2 : 1, centre, playerPos);
   }
 
   private detonateCrystal(cr: ArcaneCrystal, playerPos: THREE.Vector3, chained: boolean): void {
@@ -1015,43 +624,8 @@ export class ValleyCreatures {
     this.sfx.crystalNova(at);
     this.onCrystalNova?.(at);
     this.onEvent?.({ banner: chained ? 'ARCANE CHAIN!! ⚡' : 'ARCANE NOVA! ✨', colour: '#e296ff' });
-    // Launch nearby sheep & damage Guardian if caught in the crystal nova!
-    for (const s of this.sheep) {
-      const d = s.pos.distanceTo(at);
-      if (d < 11) {
-        const out = s.pos.clone().sub(at).setY(0).normalize();
-        const fall = 1 - d / 11;
-        s.vel.set(out.x * (7 + 12 * fall), 9 + 8 * fall, out.z * (7 + 12 * fall));
-        s.spin.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 14);
-        s.state = 'flying';
-        s.timer = 3.5;
-        if (s.baaCooldown <= 0) { this.sfx.sheepBaa(true, s.pos); s.baaCooldown = 1.0; }
-      }
-    }
-    // Damage & stagger the Ancient Stone Guardian if caught in the crystal nova!
-    const g = this.guardian;
-    if (g.state !== 'dead' && g.pos.distanceTo(at) < 11.5) {
-      g.hp -= 2;
-      g.hitFlash = 0.45;
-      this.fx.sparks(g.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), new THREE.Color(3.6, 1.2, 5.2), 40, 12, 0.32, 7);
-      if (g.hp <= 0) {
-        g.state = 'dead';
-        const stoneCol = new THREE.Color(0.46, 0.50, 0.44);
-        for (const piece of [g.head, g.leftArm, g.rightArm, g.leftLeg, g.rightLeg, g.torso]) {
-          this.chunks.spawnObject(piece, 'stone', stoneCol, randomInSphere(new THREE.Vector3(), 9).add(new THREE.Vector3(0, 8 + Math.random() * 6, 0)), randomInSphere(new THREE.Vector3(), 7));
-        }
-        g.root.visible = false;
-        this.sfx.guardianStomp(g.pos);
-        this.sfx.fanfare();
-        this.onEvent?.({ banner: REMIX.guardian.fallText, colour: '#8fd8ff' });
-      } else {
-        g.state = 'stagger';
-        g.timer = 0.65;
-        const knock = g.pos.clone().sub(at).setY(0).normalize();
-        g.vel.set(knock.x * 9, 3.8, knock.z * 9);
-        this.wakeGuardianVisuals(g);
-      }
-    }
+    if (this.planet === 'meadow') this.meadowCats.scatter(at, 11, 19, 17, true);
+    if (this.giant.pos.distanceTo(at) < 11.5) this.giant.hurt(2, at);
     // Chain-detonate any other crystal within 12m after a juicy staggered 140ms beat!
     for (const other of this.crystals) {
       if (other !== cr && other.alive && other.pos.distanceTo(cr.pos) < 12.5) {
@@ -1084,7 +658,7 @@ export class ValleyCreatures {
   update(dt: number, playerPos: THREE.Vector3, playerSpeed: number, blackHolePos: THREE.Vector3 | null = null): void {
     this.time += dt;
     if (this.planet === 'meadow') {
-      this.updateSheep(dt, playerPos, playerSpeed, blackHolePos);
+      this.meadowCats.update(dt, playerPos, playerSpeed, blackHolePos, this.giant);
       this.updateChickens(dt, playerPos);
     } else if (this.planet === 'mars') {
       this.updateMarsSlimes(dt, playerPos, blackHolePos);
@@ -1093,7 +667,8 @@ export class ValleyCreatures {
     }
     this.updateToadstools(dt, playerPos);
     this.updateCrystals(dt);
-    this.updateGuardian(dt, playerPos);
+    this.giant.update(dt, playerPos, (v) => this.onPlayerLaunch?.(v, 1.4), (at) => { if (this.planet === 'meadow') this.meadowCats.scatter(at, 10, 11, 11, false); });
+    this.keepOffTheCat(dt, playerPos);
 
     // Occasional cozy ambient creature call so every planet feels alive!
     this.ambientTimer -= dt;
@@ -1101,8 +676,7 @@ export class ValleyCreatures {
       this.ambientTimer = 6.5 + Math.random() * 7;
       if (this.planet === 'meadow') {
         if (Math.random() < 0.65) {
-          const s = this.sheep[Math.floor(Math.random() * this.sheep.length)];
-          if (s && s.pos.distanceTo(playerPos) < 28 && s.baaCooldown <= 0) { this.sfx.sheepBaa(false, s.pos); s.baaCooldown = 4; }
+          this.meadowCats.chat(playerPos);
         } else {
           const c = this.chickens[Math.floor(Math.random() * this.chickens.length)];
           if (c && c.pos.distanceTo(playerPos) < 24 && c.cluckCooldown <= 0) { this.sfx.chickenCluck(false, c.pos); c.cluckCooldown = 4; }
@@ -1296,156 +870,12 @@ export class ValleyCreatures {
     if (respawned) this.onCrystalsChanged?.(this.crystalAliveStates());
   }
 
-  private updateSheep(dt: number, playerPos: THREE.Vector3, playerSpeed: number, hole: THREE.Vector3 | null): void {
-    for (const s of this.sheep) {
-      s.baaCooldown = Math.max(0, s.baaCooldown - dt);
-      // Swirling Black Hole pulls nearby sheep right off the ground in comedic spiral orbits!
-      if (hole) {
-        const toH = hole.clone().sub(s.pos);
-        const d = toH.length();
-        if (d < 22 && d > 1.8) {
-          s.state = 'flying';
-          const dir = toH.divideScalar(d);
-          const swirl = new THREE.Vector3(-dir.z, 0.35, dir.x).normalize();
-          const pull = (1 - d / 22) * 32 * dt;
-          s.vel.addScaledVector(dir, pull).addScaledVector(swirl, pull * 0.65);
-          s.spin.set(8, 10, -7);
-          if (s.baaCooldown <= 0) { this.sfx.sheepBaa(true, s.pos); s.baaCooldown = 1.6; }
-        }
-      }
-      // Regrow sheared wool with a cute spring pop!
-      if (s.shearedUntil > 0 && this.time > s.shearedUntil) {
-        s.shearedUntil = 0;
-        s.woolGroup.visible = true;
-        s.woolGroup.scale.setScalar(0.2);
-      }
-      const targetWool = this.time < s.electroUntil ? 1.42 : 1.0;
-      const curScale = damp(s.woolGroup.scale.x, targetWool, 7, dt);
-      s.woolGroup.scale.setScalar(curScale);
-      if (this.time < s.electroUntil && Math.random() < dt * 10) {
-        this.fx.glow.spawn({
-          pos: s.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.75, (Math.random() - 0.5) * 0.8)),
-          vel: randomInSphere(new THREE.Vector3(), 1.8),
-          life: 0.22, size: 0.16, sizeEnd: 0, colour: new THREE.Color(1.2, 2.8, 5.5), drag: 3,
-        });
-      }
-      // Rare Golden Sheep shimmer motes!
-      if (s.golden && s.woolGroup.visible && Math.random() < dt * 5) {
-        this.fx.glow.spawn({
-          pos: s.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, 0.8, (Math.random() - 0.5) * 0.7)),
-          vel: new THREE.Vector3(0, 0.9, 0), life: 0.7, size: 0.14, sizeEnd: 0, colour: new THREE.Color(4.5, 3.2, 0.5), drag: 1,
-        });
-      }
-      // Big shocked googly eyes when fleeing, flying, sheared or electro-puffed!
-      const shocked = s.state === 'flying' || s.state === 'flee' || this.time < s.electroUntil || this.time < s.shearedUntil;
-      const eyeS = damp(s.eyes[0]!.scale.x, shocked ? 1.55 : 1.0, 12, dt);
-      for (const e of s.eyes) e.scale.setScalar(eyeS);
-
-      if (s.state === 'flying') {
-        s.vel.y -= 20 * dt;
-        s.pos.addScaledVector(s.vel, dt);
-        s.root.rotation.x += s.spin.x * dt;
-        s.root.rotation.y += s.spin.y * dt;
-        s.root.rotation.z += s.spin.z * dt;
-        const g = heightAt(s.pos.x, s.pos.z);
-        if (s.pos.y <= g) {
-          s.pos.y = g;
-          if (Math.abs(s.vel.y) > 4.5) {
-            s.vel.y = Math.abs(s.vel.y) * 0.42;
-            s.vel.x *= 0.65; s.vel.z *= 0.65;
-            if (streamInfo(s.pos.x, s.pos.z).d < STREAM_HALF_WIDTH + 0.6) {
-              this.sfx.splash(0.85, s.pos);
-              for (let k = 0; k < 14; k++) {
-                this.fx.smoke.spawn({
-                  pos: s.pos.clone().add(new THREE.Vector3(0, 0.3, 0)),
-                  vel: randomInSphere(new THREE.Vector3(), 2.6).add(new THREE.Vector3(0, 5.5, 0)),
-                  life: 0.7, size: 0.32, sizeEnd: 0.75, colour: new THREE.Color(0.85, 0.96, 1), alpha: 0.75, gravity: 14, drag: 1,
-                });
-              }
-            } else {
-              this.fx.dust(s.pos, 0.9, 6);
-            }
-          } else {
-            s.vel.set(0, 0, 0);
-            s.state = 'flee';
-            s.timer = 3.2;
-            s.root.rotation.set(0, s.rotY, 0);
-          }
-        }
-        s.root.position.copy(s.pos);
-        continue;
-      }
-
-      // Startle if player runs/walks close!
-      const dPlayer = s.pos.distanceTo(playerPos);
-      const scareDist = playerSpeed > 5.5 ? REMIX.sheep.scareDistanceRunning : REMIX.sheep.scareDistance;
-      if (dPlayer < scareDist && s.state !== 'flee') {
-        s.state = 'flee';
-        s.timer = 2.8 + Math.random() * 1.5;
-        if (s.baaCooldown <= 0) {
-          this.sfx.sheepBaa(false, s.pos);
-          s.baaCooldown = 2.5;
-        }
-      }
-
-      s.timer -= dt;
-      let moveSpeed = 0;
-      if (s.state === 'flee') {
-        const away = s.pos.clone().sub(playerPos).setY(0);
-        if (away.lengthSq() > 0.01) {
-          away.normalize();
-          const wantYaw = Math.atan2(away.x, away.z);
-          s.rotY = lerpAngle(s.rotY, wantYaw, 9 * dt);
-        }
-        moveSpeed = this.time < s.shearedUntil ? REMIX.sheep.shornFleeSpeed : REMIX.sheep.fleeSpeed;
-        if (s.timer <= 0 && dPlayer > 11) { s.state = 'graze'; s.timer = 2 + Math.random() * 3; }
-      } else if (s.state === 'wander') {
-        const toT = s.target.clone().sub(s.pos).setY(0);
-        if (toT.length() < 0.7 || s.timer <= 0) {
-          s.state = 'graze';
-          s.timer = 2.5 + Math.random() * 4;
-        } else {
-          s.rotY = lerpAngle(s.rotY, Math.atan2(toT.x, toT.z), 4 * dt);
-          moveSpeed = REMIX.sheep.walkSpeed;
-        }
-      } else {
-        // Grazing
-        if (s.timer <= 0) {
-          s.state = 'wander';
-          s.timer = 3 + Math.random() * 4;
-          const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 7;
-          s.target.set(s.home.x + Math.cos(a) * r, 0, s.home.z + Math.sin(a) * r);
-        }
-      }
-
-      if (moveSpeed > 0) {
-        const nx = s.pos.x + Math.sin(s.rotY) * moveSpeed * dt;
-        const nz = s.pos.z + Math.cos(s.rotY) * moveSpeed * dt;
-        // Keep out of the deep stream channel
-        if (streamInfo(nx, nz).d > STREAM_HALF_WIDTH + 0.8) {
-          s.pos.x = nx; s.pos.z = nz;
-        } else {
-          s.rotY += Math.PI * 0.65;
-        }
-      }
-      // Subtle vertical bounce + leg trot animation
-      s.vel.y = Math.max(-18, s.vel.y - 20 * dt);
-      const ground = heightAt(s.pos.x, s.pos.z);
-      s.pos.y = Math.max(ground, s.pos.y + s.vel.y * dt);
-      if (s.pos.y <= ground) s.vel.y = 0;
-
-      s.hopPhase += dt * (moveSpeed > 3 ? 14 : moveSpeed > 0 ? 7 : 2.5);
-      const bounce = moveSpeed > 0 ? Math.abs(Math.sin(s.hopPhase)) * (moveSpeed > 3 ? 0.24 : 0.06) : 0;
-      s.root.position.set(s.pos.x, s.pos.y + bounce, s.pos.z);
-      s.root.rotation.set(0, s.rotY, moveSpeed > 3 ? Math.sin(s.hopPhase) * 0.08 : 0);
-
-      // Head dips down when grazing, perks up when fleeing!
-      const wantHeadX = s.state === 'graze' ? 0.72 + Math.sin(this.time * 4.5 + s.hopPhase) * 0.1 : -0.08;
-      s.head.rotation.x = damp(s.head.rotation.x, wantHeadX, 8, dt);
-      const swing = moveSpeed > 0 ? Math.sin(s.hopPhase) * (moveSpeed > 3 ? 0.85 : 0.4) : 0;
-      s.legs[0]!.rotation.x = swing; s.legs[3]!.rotation.x = swing;
-      s.legs[1]!.rotation.x = -swing; s.legs[2]!.rotation.x = -swing;
-    }
+  /** The giant cat is soft, but it is not air: the wizard slides around it. */
+  private keepOffTheCat(dt: number, playerPos: THREE.Vector3): void {
+    const { pos, radius } = this.giant, dx = playerPos.x - pos.x, dz = playerPos.z - pos.z, d = Math.hypot(dx, dz) || 0.01;
+    if (d >= radius || playerPos.y - pos.y > 4) return;
+    const push = Math.min(radius - d, dt * 9) / d;
+    this.onPlayerPush?.(dx * push, dz * push);
   }
 
   private updateChickens(dt: number, playerPos: THREE.Vector3): void {
@@ -1512,132 +942,6 @@ export class ValleyCreatures {
     }
   }
 
-  private updateGuardian(dt: number, playerPos: THREE.Vector3): void {
-    const g = this.guardian;
-    if (g.state === 'dead') return;
-    if (g.hitFlash > 0) {
-      g.hitFlash = Math.max(0, g.hitFlash - dt);
-      g.coreMat.emissiveIntensity = 3.8 + g.hitFlash * 25;
-    }
-    if (g.state === 'sleep') {
-      // Gentle slumbering rise & fall with sleepy cyan rune glow
-      g.torso.position.y = 1.38 + Math.sin(this.time * 1.4) * 0.06;
-      g.head.rotation.x = 0.25 + Math.sin(this.time * 1.4) * 0.05;
-      g.leftArm.rotation.x = 0.25;
-      g.rightArm.rotation.x = 0.25;
-      g.root.position.set(g.pos.x, heightAt(g.pos.x, g.pos.z), g.pos.z);
-      g.root.rotation.y = g.rotY;
-      return;
-    }
-    if (g.state === 'wake') {
-      g.timer -= dt;
-      g.torso.position.y = damp(g.torso.position.y, 1.55, 6, dt);
-      g.head.rotation.x = damp(g.head.rotation.x, -0.15, 6, dt);
-      g.leftArm.rotation.x = damp(g.leftArm.rotation.x, -1.35, 5, dt);
-      g.rightArm.rotation.x = damp(g.rightArm.rotation.x, -1.35, 5, dt);
-      if (g.timer <= 0) g.state = 'chase';
-      return;
-    }
-    if (g.state === 'stagger') {
-      g.timer -= dt;
-      g.vel.y -= 18 * dt;
-      g.pos.addScaledVector(g.vel, dt);
-      const gy = heightAt(g.pos.x, g.pos.z);
-      if (g.pos.y < gy) { g.pos.y = gy; g.vel.multiplyScalar(0.5); }
-      g.root.position.copy(g.pos);
-      if (g.timer <= 0) g.state = 'chase';
-      return;
-    }
-    // Lumber-chasing & telegraphed Ground-Slam attack!
-    g.slamCooldown = Math.max(0, g.slamCooldown - dt);
-    const toP = playerPos.clone().sub(g.pos).setY(0);
-    const dist = toP.length();
-    if (dist > 0.1 && g.state !== 'slam') {
-      g.rotY = lerpAngle(g.rotY, Math.atan2(toP.x, toP.z), 3.2 * dt);
-    }
-    if (g.state === 'slam') {
-      g.timer -= dt;
-      if (g.timer > 0.35) {
-        // Telegraphed wind-up: hoist both massive stone fists overhead!
-        g.leftArm.rotation.x = damp(g.leftArm.rotation.x, -2.55, 8, dt);
-        g.rightArm.rotation.x = damp(g.rightArm.rotation.x, -2.55, 8, dt);
-        g.torso.position.y = damp(g.torso.position.y, 1.78, 7, dt);
-        g.coreMat.emissiveIntensity = 8.5 + Math.sin(this.time * 36) * 2.5;
-      } else {
-        // SMASH DOWN!
-        g.leftArm.rotation.x = damp(g.leftArm.rotation.x, 0.55, 22, dt);
-        g.rightArm.rotation.x = damp(g.rightArm.rotation.x, 0.55, 22, dt);
-        g.torso.position.y = damp(g.torso.position.y, 1.24, 22, dt);
-        if (!g.slammed) {
-          g.slammed = true;
-          const slamAt = g.pos.clone().add(new THREE.Vector3(Math.sin(g.rotY) * 1.4, 0.25, Math.cos(g.rotY) * 1.4));
-          this.sfx.guardianStomp(slamAt);
-          this.fx.ring(slamAt, new THREE.Vector3(0, 1, 0), new THREE.Color(4.0, 1.8, 0.4), 0.8, 9.5, 0.55, 0.28);
-          this.fx.dust(slamAt, 3.2, 34);
-          this.fx.sparks(slamAt.clone().add(new THREE.Vector3(0, 0.4, 0)), new THREE.Color(4.5, 2.2, 0.5), 32, 12, 0.32, 8);
-          this.fx.shakeAt(slamAt, playerPos, 0.8, 34);
-          // Toss any nearby sheep & playfully bounce the player back!
-          for (const s of this.sheep) {
-            if (s.pos.distanceTo(slamAt) < 10) {
-              const out = s.pos.clone().sub(slamAt).setY(0).normalize();
-              s.vel.set(out.x * 11, 11, out.z * 11);
-              s.spin.set(6, 8, -5);
-              s.state = 'flying';
-              s.timer = 3.0;
-            }
-          }
-          if (dist < REMIX.guardian.slamReach) {
-            const away = toP.clone().normalize();
-            this.onPlayerLaunch?.(new THREE.Vector3(away.x * 11, 8.2, away.z * 11), 1.4);
-          }
-        }
-      }
-      if (g.timer <= 0) {
-        g.state = 'chase';
-        g.slamCooldown = REMIX.guardian.slamPause;
-        g.coreMat.emissiveIntensity = 3.8;
-      }
-    } else if (dist > 5.8) {
-      const spd = REMIX.guardian.walkSpeed;
-      g.pos.x += Math.sin(g.rotY) * spd * dt;
-      g.pos.z += Math.cos(g.rotY) * spd * dt;
-      g.walkPhase += dt * 4.2;
-      const stepSin = Math.sin(g.walkPhase);
-      g.leftLeg.rotation.x = stepSin * 0.45;
-      g.rightLeg.rotation.x = -stepSin * 0.45;
-      g.leftArm.rotation.x = -0.35 - stepSin * 0.6;
-      g.rightArm.rotation.x = -0.35 + stepSin * 0.6;
-      g.torso.position.y = 1.48 + Math.abs(stepSin) * 0.14;
-      g.torso.rotation.z = stepSin * 0.08;
-      // Heavy booming footsteps with camera shake!
-      const sign = stepSin >= 0 ? 1 : -1;
-      if (sign !== g.lastStepSign) {
-        g.lastStepSign = sign;
-        this.fx.dust(g.pos.clone(), 1.4, 8);
-        this.fx.shakeAt(g.pos, playerPos, 0.25, 36);
-      }
-    } else if (g.slamCooldown <= 0) {
-      g.state = 'slam';
-      g.timer = 1.05;
-      g.slammed = false;
-    } else {
-      // Menacing chest-pound wait between slams
-      g.walkPhase += dt * 5.2;
-      const slam = Math.sin(g.walkPhase);
-      g.leftArm.rotation.x = -1.1 + Math.max(0, slam) * 1.1;
-      g.rightArm.rotation.x = -1.1 + Math.max(0, -slam) * 1.1;
-      g.torso.position.y = 1.48;
-    }
-    g.head.rotation.x = damp(g.head.rotation.x, 0.05, 6, dt);
-    g.pos.y = heightAt(g.pos.x, g.pos.z);
-    g.root.position.copy(g.pos);
-    g.root.rotation.y = g.rotY;
-  }
-}
-
-function lerpAngle(cur: number, target: number, k: number): number {
-  const d = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
-  return cur + d * Math.min(1, k);
 }
 
 function distPointToSegment(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): number {

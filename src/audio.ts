@@ -51,7 +51,7 @@ const BANK: Record<SoundName, SoundDef> = {
 };
 
 const AUDIO_DIR = `${import.meta.env.BASE_URL}assets/audio/`;
-const MUTE_KEY = 'wizard-game.muted';
+const MUTE_KEY = 'whisker-valley.muted';
 const { master: MASTER_GAIN, music: MUSIC_GAIN, ambience: AMBIENCE_GAIN } = REMIX.sound;
 const PITCH_JITTER = 0.06;
 
@@ -376,39 +376,123 @@ export class Sfx {
 
   // ---- Living creature & surprise twist sounds ------------------------------
 
-  /** Expressive cartoon sheep "Baa!" (higher & longer when launched flying!). */
-  sheepBaa(panicked = false, at?: THREE.Vector3): void {
+  /**
+   * The voice of a cat: a buzzing note through a mouth that opens and closes. Each step is when it is reached (0 to 1),
+   * the pitch in hertz, and the two resonances of the mouth.
+   */
+  private voice(steps: readonly (readonly [at: number, pitch: number, low: number, high: number])[], o: { seconds: number; gain: number; at?: THREE.Vector3; floor?: number; rough?: number; breath?: number; delay?: number }): void {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    const dg = this.distanceGain(at, 0.2);
-    const base = panicked ? 290 + Math.random() * 90 : 195 + Math.random() * 45;
-    const dur = panicked ? 0.55 : 0.32;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(base * (panicked ? 1.25 : 1.0), t);
-    osc.frequency.linearRampToValueAtTime(base * (panicked ? 0.78 : 0.92), t + dur);
-    // Bleat vibrato
-    const vib = this.ctx.createOscillator();
-    vib.frequency.value = panicked ? 22 : 16;
-    const vibG = this.ctx.createGain();
-    vibG.gain.value = panicked ? 24 : 11;
-    vib.connect(vibG).connect(osc.frequency);
-    // Nasal formant bandpass
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(panicked ? 1150 : 880, t);
-    bp.Q.value = 3.2;
-    const g = this.ctx.createGain();
-    this.env(g, t, (panicked ? 0.42 : 0.22) * dg, 0.02, dur);
-    osc.connect(bp).connect(g).connect(this.sfxBus);
-    osc.start(t); vib.start(t);
-    osc.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
+    const { ctx } = this, t = ctx.currentTime + (o.delay ?? 0), end = t + o.seconds;
+    const out = ctx.createGain(), level = o.gain * this.distanceGain(o.at, o.floor ?? 0.2);
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(level, t + o.seconds * 0.16);
+    out.gain.setValueAtTime(level, t + o.seconds * 0.55);
+    out.gain.exponentialRampToValueAtTime(0.0001, end);
+    const osc = ctx.createOscillator(), thin = ctx.createOscillator(), thinG = ctx.createGain();
+    osc.type = 'sawtooth'; thin.type = 'triangle'; thinG.gain.value = 0.7;
+    const low = ctx.createBiquadFilter(), high = ctx.createBiquadFilter(), highG = ctx.createGain();
+    low.type = high.type = 'bandpass'; low.Q.value = 3.2; high.Q.value = 5.5; highG.gain.value = 0.75;
+    steps.forEach(([when, pitch, f1, f2], i) => {
+      const at = t + when * o.seconds;
+      for (const [p, v] of [[osc.frequency, pitch], [thin.frequency, pitch], [low.frequency, f1], [high.frequency, f2]] as const) if (i) p.linearRampToValueAtTime(v, at); else p.setValueAtTime(v, at);
+    });
+    const wobble = ctx.createOscillator(), depth = ctx.createGain();
+    wobble.frequency.value = o.rough ? 31 : 6.5;
+    depth.gain.value = steps[0]![1] * (o.rough ?? 0.018);
+    wobble.connect(depth); depth.connect(osc.frequency); depth.connect(thin.frequency);
+    const mix = ctx.createGain();
+    osc.connect(mix); thin.connect(thinG).connect(mix);
+    mix.connect(low).connect(out); mix.connect(high).connect(highG).connect(out);
+    if (o.breath) {
+      const air = this.noiseSource(), airG = ctx.createGain();
+      airG.gain.value = o.breath;
+      air.connect(airG).connect(high);
+      air.start(t); air.stop(end + 0.05);
+    }
+    out.connect(this.sfxBus);
+    for (const n of [osc, thin, wobble]) { n.start(t); n.stop(end + 0.05); }
+    osc.onended = () => out.disconnect();
   }
 
-  /** Crisp wool-shear "snip-poof!" when Cleave shaves a sheep. */
+  /** Meow: "mi" goes up, "aow" comes down. Frightened, it is short, high and all "aow". */
+  meow(panicked = false, at?: THREE.Vector3, pitch = 1): void {
+    const p = pitch * (0.95 + Math.random() * 0.1);
+    if (panicked) this.voice([[0, 640 * p, 900, 2300], [0.2, 930 * p, 1250, 2500], [0.6, 820 * p, 1150, 2000], [1, 480 * p, 700, 1300]], { seconds: 0.42, gain: 0.6, at, breath: 0.1 });
+    else this.voice([[0, 420 * p, 420, 2500], [0.28, 620 * p, 700, 2350], [0.5, 640 * p, 1050, 1750], [1, 390 * p, 520, 950]], { seconds: 0.62, gain: 0.34, at, breath: 0.05 });
+  }
+
+  /** Snip, and a cat that did not ask for it. */
   shearPoof(at?: THREE.Vector3): void {
-    this.sheepBaa(true, at);
+    this.meow(true, at, 1.1);
     this.synthWhoosh(0.24, 2800, 900, 0.5, 2.2);
+  }
+
+  /** Air through teeth. */
+  private hiss(seconds: number, gain: number, at?: THREE.Vector3, delay = 0): void {
+    if (!this.ctx) return;
+    const { ctx } = this, t = ctx.currentTime + delay, src = this.noiseSource(), g = ctx.createGain(), level = gain * this.distanceGain(at, 0.4);
+    const sharp = ctx.createBiquadFilter(), body = ctx.createBiquadFilter(), bodyG = ctx.createGain();
+    sharp.type = body.type = 'bandpass'; sharp.frequency.value = 5200; sharp.Q.value = 0.8; bodyG.gain.value = 0.8;
+    body.Q.value = 0.9;
+    body.frequency.setValueAtTime(1500, t); body.frequency.linearRampToValueAtTime(2300, t + seconds * 0.3); body.frequency.linearRampToValueAtTime(1300, t + seconds);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(level, t + 0.05); g.gain.setValueAtTime(level * 0.8, t + seconds * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    src.connect(sharp).connect(g); src.connect(body).connect(bodyG).connect(g); g.connect(this.sfxBus);
+    src.start(t); src.stop(t + seconds + 0.05);
+    src.onended = () => g.disconnect();
+  }
+
+  /** The giant cat wakes: a hiss with a growl under it. */
+  giantHiss(at?: THREE.Vector3): void {
+    this.hiss(1.0, 0.5, at, 0.22);
+    this.voice([[0, 95, 330, 900], [0.4, 150, 520, 1200], [1, 80, 300, 800]], { seconds: 1.2, gain: 0.7, at, floor: 0.4, rough: 0.3, breath: 0.2 });
+  }
+  /** Before a swipe: the note rises with the paw. */
+  giantGrowl(at?: THREE.Vector3): void {
+    this.voice([[0, 85, 300, 800], [0.6, 150, 480, 1150], [1, 235, 720, 1500]], { seconds: 0.8, gain: 0.65, at, floor: 0.4, rough: 0.24, breath: 0.25 });
+  }
+  giantHurt(at?: THREE.Vector3): void {
+    this.voice([[0, 230, 620, 1500], [0.2, 330, 900, 1800], [1, 150, 420, 1000]], { seconds: 0.5, gain: 0.8, at, floor: 0.4, rough: 0.1, breath: 0.2 });
+    this.synthBoom(0.4, at);
+  }
+  /** Beaten: a long yowl that gives up on the way down. */
+  giantYowl(at?: THREE.Vector3): void {
+    this.voice([[0, 200, 420, 1400], [0.18, 340, 850, 1750], [0.45, 310, 900, 1600], [0.7, 210, 640, 1200], [1, 105, 330, 800]], { seconds: 1.9, gain: 0.9, at, floor: 0.5, rough: 0.05, breath: 0.12 });
+  }
+  /** A paw the size of a cart. */
+  giantStomp(at?: THREE.Vector3): void {
+    this.play('debris', { at, minDistanceGain: 0.3, gain: 0.7, rate: 0.7 });
+    this.synthBoom(0.85, at);
+  }
+  /** One soft step of it. */
+  giantStep(at?: THREE.Vector3): void { this.synthBoom(0.2, at); }
+
+  private purring: { gain: GainNode; now: number } | null = null;
+  /** The purr of the giant cat: 0 is none, 1 is loud. It goes on until it is told otherwise. */
+  purr(level: number, at?: THREE.Vector3): void {
+    if (!this.ctx) return;
+    const { ctx } = this, loud = level * Math.max(0, this.distanceGain(at) - 0.12) * 0.62;
+    if (!this.purring) {
+      if (loud < 0.01) return;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      // Twenty-five soft beats a second, louder on the breath in than on the breath out.
+      const air = this.noiseSource(), tone = ctx.createOscillator(), dark = ctx.createBiquadFilter(), beat = ctx.createGain(), breath = ctx.createGain();
+      air.loop = true;
+      tone.type = 'sawtooth'; tone.frequency.value = 25;
+      dark.type = 'lowpass'; dark.frequency.value = 330; dark.Q.value = 1.4;
+      beat.gain.value = 0.35; breath.gain.value = 0.7;
+      const flutter = ctx.createOscillator(), flutterG = ctx.createGain(), lungs = ctx.createOscillator(), lungsG = ctx.createGain();
+      flutter.frequency.value = 25; flutterG.gain.value = 0.35; lungs.frequency.value = 0.36; lungsG.gain.value = 0.3;
+      flutter.connect(flutterG).connect(beat.gain); lungs.connect(lungsG).connect(breath.gain);
+      const toneG = ctx.createGain(); toneG.gain.value = 0.55;
+      air.connect(beat); tone.connect(toneG).connect(beat);
+      beat.connect(dark).connect(breath).connect(gain).connect(this.sfxBus);
+      for (const n of [air, tone, flutter, lungs]) n.start();
+      this.purring = { gain, now: 0 };
+    }
+    if (Math.abs(loud - this.purring.now) < 0.008 && (loud > 0 || this.purring.now === 0)) return;
+    this.purring.now = loud;
+    this.purring.gain.gain.setTargetAtTime(loud, ctx.currentTime, 0.35);
   }
 
   /** Panicked chicken cluck-squawk + feather flutter. */
@@ -432,13 +516,7 @@ export class Sfx {
     }
   }
 
-  /** Heavy resonant stone thud for the Ancient Guardian awakening or stomping. */
-  guardianStomp(at?: THREE.Vector3): void {
-    this.play('stoneBreak', { at, minDistanceGain: 0.3, gain: 0.7, rate: 0.65 });
-    this.synthBoom(0.85, at);
-  }
-
-  /** Sparkling magical fanfare chord for Golden Fleece, Guardian Felled, or Sky shift. */
+  /** Sparkling magical fanfare chord: the golden cat, the giant cat beaten, the whole valley down. */
   fanfare(): void {
     this.play('chime', { rate: 1.15, gain: 0.9 });
     if (!this.ctx) return;

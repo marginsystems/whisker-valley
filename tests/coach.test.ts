@@ -35,7 +35,7 @@ function visit(style: Style = 'mouse') {
   };
   return { coach, wait, tips, says: () => (line.on ? `${line.b.textContent}: ${line.span.textContent}` : '') };
 }
-const returning = (known: string, hand = ''): void => { stored.clear(); stored.set(`wizard.coached${hand}`, '1'); stored.set(`wizard.known${hand}`, known); };
+const returning = (known: string, hand = ''): void => { stored.clear(); stored.set(`whisker-valley.coached${hand}`, '1'); stored.set(`whisker-valley.known${hand}`, known); };
 
 test('a first visit is told of every spell, one line at a time', () => {
   for (const [style, keys] of [

@@ -305,7 +305,7 @@ export class Player {
     if (spell) this.staffGlowCol.setHex(SPELL_HEX[spell]);
   }
 
-  /** Launch the wizard upward/outward (e.g. giant bouncy fairy mushroom or Guardian slam). */
+  /** Launch the wizard upward/outward (e.g. giant bouncy fairy mushroom or the paw of the giant cat). */
   launch(vel: THREE.Vector3, featherSec = 2.6): void {
     this.velocity.copy(vel);
     this.grounded = false;

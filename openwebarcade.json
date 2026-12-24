@@ -1,0 +1,15 @@
+{
+  "title": "Whisker Valley",
+  "summary": "A wizard, seven spells and fourteen cats in a storybook valley. One more cat is the size of a house, and asleep.",
+  "description": "Walk around a storybook valley as a wizard and cast seven spells. Slice a tower in half, call down a meteor, throw a small sun, or open a black hole and walk into it. Twelve landmarks stand in the valley. Bring them all down and the way to the next of three worlds is open.\n\nThe valley belongs to its cats. Fourteen of them sit, wash, doze and stroll in the meadow. They run when you come close, tumble when a spell hits near them, and land on their feet. Cleave gives them a lion cut, lightning makes their fur stand on end, and one of them is golden.\n\nOld Mossback, a giant cat with moss and flowers on its back, sleeps beside the path. A spell close by wakes it. It stalks you and swings a very large paw. It takes five hits, then it rolls over and purrs.\n\nThis is a remix of Wizard. The valley, the spells and the physics come from the original. New are the cats and everything they do, the giant cat in place of the stone guardian, all cat sounds, the title and loading screens, and the words. The original can also be played by hand in front of a camera; this remix uses mouse and keys, or touch. There is no way to lose. AI helped make it.",
+  "developer": "Margin Systems",
+  "controls": "WASD to walk, Shift to run, Space to jump, mouse to look. Hold left click and drag to slice, right click for a fireball, 1 to 7 for all spells. V view, T sky, R restore, M sound. On a phone: left thumb walks, right thumb looks, spells are buttons.",
+  "source_url": "https://github.com/marginsystems/whisker-valley",
+  "remix_of": "wizard",
+  "engine": "three-js",
+  "genre": "action",
+  "license": "mit",
+  "cover": "cover.png",
+  "rights_confirmed": false,
+  "policy_confirmed": false
+}

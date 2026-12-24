@@ -512,7 +512,7 @@ export function placeDestructibles(d: Destructibles, blocked: (x: number, z: num
   d.pyramid('Crate_Old', 16, 26, 4, -0.15);
   d.pyramid('Crate_Old', 24, 20, 3, 0.1);
   d.pyramid('Barrel', 20, 31, 3, 0.4);
-  for (let i = 0; i < 6; i++) d.add('Barrel', 12 + (i % 3) * 0.9, 20 + Math.floor(i / 3) * 0.9, rand() * 6);
+  for (let i = 0; i < 6; i++) d.add('Barrel', 19.5 + (i % 3) * 0.9, 23 + Math.floor(i / 3) * 0.9, rand() * 6);
   d.add('Signpost', -1.6, 4.5, 0.2);
   // Scarecrow targets down the right-hand meadow.
   for (let i = 0; i < 5; i++) d.add('Scarecrow', 20 + i * 3.5, 12 - i * 2.5, rand() * 0.6 - 0.3);
@@ -553,7 +553,9 @@ export function placeDestructibles(d: Destructibles, blocked: (x: number, z: num
  */
 function placeMore(d: Destructibles, blocked: (x: number, z: number, m: number) => boolean): void {
   const rand = mulberry32(4242);
-  const taken: { x: number; z: number; r: number }[] = [];
+  // Nothing stands where the giant cat sleeps.
+  const [bedX, bedZ] = REMIX.giantCat.spot;
+  const taken: { x: number; z: number; r: number }[] = [{ x: bedX, z: bedZ, r: REMIX.giantCat.size * 0.95 }];
   /** Free ground for a prop of radius r, at least `fromPath` off the path centre line. */
   const free = (x: number, z: number, r = 0.8, fromPath = 2): boolean =>
     !blocked(x, z, r * 0.6) && pathDistance(x, z) > fromPath + r * 0.5 && streamInfo(x, z).d > STREAM_HALF_WIDTH + 1.5 + r

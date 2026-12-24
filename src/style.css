@@ -512,6 +512,13 @@ html, body {
   color: transparent;
   filter: drop-shadow(0 6px 26px rgba(15, 15, 16, 0.72));
 }
+/* Two words, one under the other where there is room. */
+#menu h1 { letter-spacing: 0.16em; }
+#menu h1 span { display: block; }
+@media (max-height: 520px) {
+  #menu h1 { font-size: clamp(24px, min(7vw, 11vh), 44px); letter-spacing: 0.1em; }
+  #menu h1 span { display: inline; }
+}
 #menu .sub {
   margin: 10px 0 0;
   max-width: 480px;
@@ -680,7 +687,7 @@ html, body {
 .howto { display: grid; gap: 2px; padding: 10px 10px 0; }
 .howto div {
   display: grid;
-  grid-template-columns: 82px 1fr auto;
+  grid-template-columns: 78px 1fr auto;
   align-items: center;
   gap: 10px;
   padding: 5px 6px;
@@ -709,7 +716,7 @@ kbd {
   #menu .buttons { margin-top: 10px; }
 }
 
-/* ---- Stylized Arcane Astrolabe Loading Screen ---- */
+/* ---- Loading screen ---- */
 #loading {
   position: fixed;
   inset: 0;
@@ -748,10 +755,11 @@ kbd {
 #loading .star-b { transform-origin: 60px 60px; animation: spinCCW 22s linear infinite; }
 #loading .gem { transform-origin: 60px 60px; animation: gemBob 2.2s ease-in-out infinite; }
 #loading .load-title {
-  font-size: 28px;
+  font-size: clamp(20px, 6.2vw, 28px);
   font-weight: 800;
-  letter-spacing: 0.36em;
-  text-indent: 0.36em;
+  letter-spacing: 0.24em;
+  text-indent: 0.24em;
+  white-space: nowrap;
   background: linear-gradient(90deg, #d2beff, #96e0ff 52%, #ffe082);
   -webkit-background-clip: text;
   background-clip: text;
@@ -908,6 +916,7 @@ body:has(#hud.touch) #game { touch-action: none; }
 @media (max-height: 420px) {
   #hud.touch #coach { top: 52px; bottom: auto; }
   #hud.touch #spellbar { bottom: 10px; }
+  #hud.touch #boss-bar { top: 6px; padding: 5px 14px 7px; gap: 4px; } /* in the free strip on top, not over the cat */
   #hud.touch #cast-name { bottom: 130px; }
 }
 /* The world label is in the same row as that tip: beside it where both fit, else it makes way. */
@@ -932,3 +941,7 @@ body:has(#hud.touch) #game { touch-action: none; }
   #loading .load-seal { width: 64px; height: 64px; }
   #loading .load-title { font-size: 24px; }
 }
+
+/* This remix is played with mouse, keys or touch: the choice to play by hand in front of a camera is left out. */
+#play-hand, .note, .pick:has(#hand-seg) { display: none; }
+#menu button#play-hand { display: none; }

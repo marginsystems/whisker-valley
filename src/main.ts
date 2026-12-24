@@ -114,16 +114,16 @@ async function main(): Promise<void> {
 
   const physics = new Physics();
   await physics.init();
-  await step(0, 'Shaping the sunlit meadow');
+  await step(0, 'Warming a patch of sun');
 
   const terrain = buildTerrain();
   scene.add(terrain.mesh);
   const lighting = setupSky(scene, renderer);
-  progress(0, 'Gathering stones and seeds');
+  progress(0, 'Gathering stones and catnip');
 
   const kit = await kitsReady;
   const nature = await natureReady;
-  await step(0.52, 'Carving ancient ruins');
+  await step(0.52, 'Carving scratching posts');
 
   const town = buildTown(kit, terrain, physics);
   scene.add(town.group);
@@ -157,23 +157,23 @@ async function main(): Promise<void> {
   scene.add(chunks.group);
   const landmarks = new Landmarks(town.buildings, chunks);
   const sites = new Map(landmarks.all.map((l) => [l, boundsOf(l.buildings.flatMap((b) => b.parts))]));
-  const creatures = new ValleyCreatures(fx, sfx, chunks);
+  const creatures = new ValleyCreatures(fx, sfx);
   scene.add(creatures.group);
   const props = new Destructibles(kit, physics, fx, sfx, chunks);
   placeDestructibles(props, town.blocked);
   scene.add(props.group);
 
-  await step(0.64, 'Waking the sheep');
+  await step(0.64, 'Waking the cats');
   const player = new Player(physics);
   await player.load(characterReady);
   player.onBump = (pos, dir) => props.bumpNear(pos, dir, 1.75);
   scene.add(player.root);
-  await step(0.68, 'Lighting the spells');
+  await step(0.68, 'Winding up the wizard');
 
   const spells = new Spells(scene, physics, props, chunks, fx, sfx, kit, () => player.collider);
   spells.onCrater = (x, z, r, depth) => ground.addCrater(x, z, r, depth);
   spells.onSlash = (ax, az, bx, bz, w, d) => ground.addSlash(ax, az, bx, bz, w, d);
-  const BEST_KEY = 'wizard.bestChain';
+  const BEST_KEY = 'whisker-valley.bestChain';
   let savedBest = 0;
   try { savedBest = Math.max(0, Math.floor(Number(localStorage.getItem(BEST_KEY)) || 0)); } catch { /* storage blocked */ }
   const chain = new ShatterChain(savedBest, (score, running) => {
@@ -190,6 +190,7 @@ async function main(): Promise<void> {
   chunks.onCollapse = (at, extent) => fx.shakeAt(at, camera.position, Math.min(0.65, extent * 0.085), 55);
   creatures.onEvent = (ev) => hud.banner(ev.banner, ev.colour);
   creatures.onPlayerLaunch = (vel, feather) => player.launch(vel, feather);
+  creatures.onPlayerPush = (dx, dz) => { player.position.x += dx; player.position.z += dz; };
   creatures.onCrystalNova = (at) => spells.arcaneNova(at);
 
   // ---- Interplanetary Black Hole Warp (3 distinct worlds!) -----------------
@@ -307,7 +308,6 @@ async function main(): Promise<void> {
     const collect = (o: THREE.Object3D): void => o.traverse((m) => { if (m instanceof THREE.Mesh) for (const x of [m.material].flat()) mats.add(x); });
     for (const o of kit.values()) collect(o);
     if (town.windmillRotor) collect(town.windmillRotor);
-    collect(creatures.group); // the stone guardian shatters into chunks too
     await chunks.prewarm(compile, scene, camera, mats, () => post.composer.render(0), [...fx.warmMaterials(), ...spells.warmMaterials()]);
   }
   await step(0.94);
@@ -329,7 +329,7 @@ async function main(): Promise<void> {
   for (const o of warmObjects) scene.remove(o);
   instancer.activate();
   downloadsDone();
-  progress(1, 'Ready to cast');
+  progress(1, 'Ready to pounce');
   const loading = $('loading');
   setTimeout(() => { loading.style.opacity = '0'; }, 220);
   setTimeout(() => loading.remove(), 1050);
@@ -349,7 +349,7 @@ async function main(): Promise<void> {
   const CAM_SIZES = ['s', 'm', 'l', 'off'] as const;
   type CamSize = typeof CAM_SIZES[number];
   let camSize: CamSize = 'm';
-  try { const v = localStorage.getItem('wizard.camSize'); if ((CAM_SIZES as readonly string[]).includes(v ?? '')) camSize = v as CamSize; } catch { /* storage blocked */ }
+  try { const v = localStorage.getItem('whisker-valley.camSize'); if ((CAM_SIZES as readonly string[]).includes(v ?? '')) camSize = v as CamSize; } catch { /* storage blocked */ }
   let showCam = camSize !== 'off';
   const applyCamSize = (): void => {
     camWrap.classList.toggle('size-m', camSize === 'm');
@@ -368,11 +368,11 @@ async function main(): Promise<void> {
   };
   /** The first button carries on with what was being played, the other one switches. Only renamed out of sight. */
   const nameButtons = (paused: boolean): void => {
-    const hand = paused ? handMode : !fingers;
+    const hand = paused ? handMode : false;
     playHand.textContent = !paused ? 'Play with hand tracking' : hand ? 'Continue' : 'Switch to hand tracking';
     playPlain.textContent = paused
       ? !hand ? 'Continue' : fingers ? 'Switch to touch' : 'Switch to mouse & keys'
-      : fingers ? 'Play' : 'Play with mouse & keys';
+      : 'Play';
     const [first, second] = hand ? [playHand, playPlain] : [playPlain, playHand];
     first.classList.add('primary');
     second.classList.remove('primary');
@@ -752,7 +752,7 @@ async function main(): Promise<void> {
       if (input.wasPressed('KeyJ')) { tracker.swapHand(); pendingGestures.length = 0; showHand(); hud.banner(`${tracker.castingHand} hand`); }
       if (input.wasPressed('KeyH')) {
         camSize = CAM_SIZES[(CAM_SIZES.indexOf(camSize) + 1) % CAM_SIZES.length]!;
-        try { localStorage.setItem('wizard.camSize', camSize); } catch { /* ignore */ }
+        try { localStorage.setItem('whisker-valley.camSize', camSize); } catch { /* ignore */ }
         if (camSize !== 'off') applyCamSize();
         showCam = camSize !== 'off';
         camWrap.classList.toggle('off', !showCam || !handMode);
@@ -1005,8 +1005,8 @@ async function main(): Promise<void> {
       });
     }
 
-    // Live Guardian boss HP bar & reactive crosshair aim feedback!
-    const gs = creatures.guardianStatus();
+    // The giant cat's health, and a crosshair that shows what it is on.
+    const gs = creatures.giantStatus();
     hud.setBoss(playing && gs.awake, gs.hp);
     if (playing) {
       camera.getWorldDirection(aimCheckDir);
@@ -1076,6 +1076,8 @@ async function main(): Promise<void> {
             ? 'Black Hole · Push It or Walk In to Change Worlds'
             : portalDist < 19 && portalCooldown <= 0
               ? 'Stargate · Step Inside to Change Worlds'
+              : creatures.giant.state === 'sleep' && player.position.distanceTo(creatures.giant.pos) < 11
+                ? REMIX.giantCat.asleepText
               : handMode && handFrame && st.readySpell
                 ? CUE_LABEL[st.readySpell]
                 : noHand
@@ -1105,6 +1107,7 @@ async function main(): Promise<void> {
     scene.matrixWorldAutoUpdate = false;
     scene.updateMatrixWorld();
     instancer.sync();
+    creatures.syncCats();
     post.composer.render(dt);
     input.endFrame();
     lastJs = (performance.now() - tMs) / 1000;

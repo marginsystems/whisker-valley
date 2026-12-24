@@ -30,7 +30,7 @@ export class Hud {
   private comboPop = false;
   private crosshair = document.getElementById('crosshair')!;
   private bossBar = document.getElementById('boss-bar')!;
-  private bossPips = Array.from({ length: REMIX.guardian.health }, () => document.createElement('i'));
+  private bossPips = Array.from({ length: REMIX.giantCat.health }, () => document.createElement('i'));
   private planetPill = document.getElementById('planet-pill')!;
   private planetName = new Words(this.planetPill.querySelector('b')!);
   private planetPull = new Words(this.planetPill.querySelector(':scope > span')!);
@@ -58,7 +58,7 @@ export class Hud {
     this.planetPill.style.setProperty('--world', colour);
     this.planetName.set(name);
     this.planetPull.set(pull);
-    this.bossBar.querySelector('.boss-title')!.textContent = REMIX.guardian.name;
+    this.bossBar.querySelector('.boss-title')!.textContent = REMIX.giantCat.name;
     this.bossBar.querySelector('.boss-pips')!.replaceChildren(...this.bossPips);
     const bar = document.getElementById('spellbar')!;
     bar.innerHTML = '';
@@ -207,7 +207,7 @@ export class Hud {
     if (this.crosshair.dataset.target !== kind) this.crosshair.dataset.target = kind;
   }
 
-  /** Show and animate the Ancient Stone Guardian HP bar while awakened. */
+  /** Show and animate the health of the giant cat while it is awake. */
   setBoss(awake: boolean, hp: number): void {
     this.bossBar.classList.toggle('on', awake && hp > 0);
     if (hp !== this.lastBossHp) {

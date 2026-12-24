@@ -36,8 +36,8 @@ const FIRST: Record<PlayStyle, Tip[]> = {
 const LATER: Record<PlayStyle, Tip[]> = {
   mouse: [
     GOAL,
-    { step: 'push', key: '3 or E', text: 'Push away everything in front of you' },
-    { step: 'bolt', key: '6 or G', text: 'Lightning jumps from target to target' },
+    { step: 'push', key: '3 or E', text: 'Push away everything in front of you, cats too' },
+    { step: 'bolt', key: '6 or G', text: 'Lightning jumps around, and puffs up cats' },
     { step: 'zenith', key: 'Hold 5 or F', text: 'Raise a small sun, let go to throw it' },
     { step: 'blackhole', key: '7 or B', text: 'Open a black hole and walk into it' },
   ],
@@ -50,8 +50,8 @@ const LATER: Record<PlayStyle, Tip[]> = {
   ],
   touch: [
     GOAL,
-    { step: 'push', key: 'Waves', text: 'Tap them to push everything away' },
-    { step: 'bolt', key: 'Bolt', text: 'Tap it: lightning jumps between targets' },
+    { step: 'push', key: 'Waves', text: 'Tap them to push everything away, cats too' },
+    { step: 'bolt', key: 'Bolt', text: 'Tap it: lightning, and puffed-up cats' },
     { step: 'zenith', key: 'Sun', text: 'Hold it to charge, let go to throw it' },
     { step: 'blackhole', key: 'Black hole', text: 'Tap it, then walk into it' },
   ],
@@ -63,9 +63,9 @@ const WAY_ON: Record<PlayStyle, Tip> = {
   touch: { step: 'blackhole', key: 'Black hole', text: 'Tap it, then walk in for a new world' },
 };
 /** Casting by hand is learned separately from playing with a mouse or by touch. */
-const DONE_KEY: Record<PlayStyle, string> = { mouse: 'wizard.coached', touch: 'wizard.coached', hand: 'wizard.coached.hand' };
+const DONE_KEY: Record<PlayStyle, string> = { mouse: 'whisker-valley.coached', touch: 'whisker-valley.coached', hand: 'whisker-valley.coached.hand' };
 /** What this browser has seen done, so that it is not suggested again. */
-const KNOWN_KEY: Record<PlayStyle, string> = { mouse: 'wizard.known', touch: 'wizard.known', hand: 'wizard.known.hand' };
+const KNOWN_KEY: Record<PlayStyle, string> = { mouse: 'whisker-valley.known', touch: 'whisker-valley.known', hand: 'whisker-valley.known.hand' };
 /** A tip nobody follows steps aside after this many seconds of play, and a line with nothing to do after fewer. */
 const PATIENCE = 18;
 const READ = 9;

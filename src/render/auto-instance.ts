@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * Draws repeated small meshes (sheep legs, eyes, chicken wings, monument studs) as one instanced draw per
+ * Draws repeated small meshes (chicken wings, slime eyes, monument studs) as one instanced draw per
  * geometry and material, without changing how the game builds, animates, hides or breaks them.
  *
  * The original meshes stay where they are in the scene graph and keep moving as before; they only stop being
@@ -69,6 +69,8 @@ function eligible(o: THREE.Object3D): o is THREE.Mesh {
   if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || o instanceof THREE.SkinnedMesh || o instanceof THREE.BatchedMesh) return false;
   if (Array.isArray(o.material) || o.material.transparent) return false;
   if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || o.onAfterRender !== THREE.Object3D.prototype.onAfterRender) return false;
+  // Cats are already drawn many at a time, with bones and a shadow of their own.
+  if (o.geometry instanceof THREE.InstancedBufferGeometry) return false;
   if (o.geometry.groups.length > 0 || Object.keys(o.geometry.morphAttributes).length > 0) return false;
   if (o.layers.mask !== 1) return false;
   return o.matrixWorld.determinant() >= 0;

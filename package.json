@@ -1,9 +1,9 @@
 {
-  "name": "wizard-game",
+  "name": "whisker-valley",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A wizard game you play with your hand: webcam hand tracking casts spells in a Three.js world.",
+  "description": "A remix of Wizard: cast seven spells in a storybook valley full of cats, and mind the giant one.",
   "license": "MIT",
   "scripts": {
     "dev": "vite",

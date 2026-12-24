@@ -56,36 +56,48 @@ export const REMIX = {
     zenithRadius: 14.5,
   },
 
-  /** The animals of the first world. */
-  sheep: {
-    /** One sheep for each spot. Add or remove lines, 1 to 30 of them. */
+  /** The cats of the first world. */
+  cats: {
+    /** One cat for each spot. Add or remove lines, 1 to 30 of them. */
     spots: [
-      [-6, 22], [-9, 19], [-4, 17], [7, 21], [10, 18], [5, 13],
+      [-6, 22], [-9, 19], [-4, 17], [4, 17], [14.5, 25], [6, 11],
       [-18, 10], [-21, 6], [-16, 1], [15, 7], [18, 3], [12, -2],
       [-2, -4], [7, -11],
     ] as Spot[],
     /** Which of the spots, counted from 0, has the rare golden one. -1 for none. */
     goldenOne: 3,
-    /** Metres a second. A calm stroll. 0.5 to 3. */
-    walkSpeed: 1.45,
+    /** Metres a second. A calm stroll. 0.5 to 2. */
+    walkSpeed: 1.25,
     /** Metres a second. Running away. Over runSpeed nobody catches one. 3.5 to 10. */
     fleeSpeed: 5.4,
-    /** Metres a second. The same without its wool. 3.5 to 12. */
+    /** Metres a second. The same with a fresh haircut. 3.5 to 12. */
     shornFleeSpeed: 6.8,
     /** Metres. They run when the wizard comes this close. 2 to 12. */
-    scareDistance: 5.8,
+    scareDistance: 5.2,
     /** Metres. The same when the wizard runs. 4 to 20. */
-    scareDistanceRunning: 9.5,
-    /** Seconds until sheared wool is back. 3 to 60. */
+    scareDistanceRunning: 9,
+    /** Seconds until the fur is back. 3 to 60. */
     regrowSeconds: 14,
-    /** Hex colors: the wool, the golden wool, the skin under the wool, and the face, ears and legs. */
-    woolColor: 0xf6f3ea,
-    goldenColor: 0xffd84d,
-    skinColor: 0xffb3c1,
-    faceColor: 0x26232a,
-    /** Words in the middle of the screen when Cleave shears one, and when the golden one is hit. */
-    shearedText: 'SHEEP SHEARED!',
-    goldenText: 'GOLDEN FLEECE! ✨',
+    /**
+     * The coats, given out in this order, again from the first one when there are more cats than coats. Hex colors:
+     * `fur`, `stripe`, `pale` (muzzle, chest, paws), `patch` and `eyes`. From 0 to 1: how strong the `stripes` are, how
+     * much of the cat the `patches` cover, how much of it is pale (`paleness`), and how far the stripe color reaches
+     * into face, ears, legs and tail (`points`).
+     */
+    coats: [
+      { fur: 0xd9853b, stripe: 0x9c4a1c, pale: 0xfff1dc, patch: 0xffffff, eyes: 0x9fd34a, stripes: 1, patches: 0, paleness: 0.8, points: 0 },
+      { fur: 0x2b2a31, stripe: 0x17161b, pale: 0xfaf7f0, patch: 0xffffff, eyes: 0xb8e04a, stripes: 0.3, patches: 0, paleness: 1, points: 0 },
+      { fur: 0x8f959e, stripe: 0x4a4f5a, pale: 0xf4f3ef, patch: 0xffffff, eyes: 0xe8b83a, stripes: 1, patches: 0, paleness: 0.7, points: 0 },
+      { fur: 0xfaf2e2, stripe: 0xd98a42, pale: 0xfffaf0, patch: 0xd07a34, eyes: 0x6fc0e8, stripes: 0, patches: 0.5, paleness: 0.6, points: 0 },
+      { fur: 0xeadcc4, stripe: 0x4a3428, pale: 0xf3e9d6, patch: 0xffffff, eyes: 0x58b4f0, stripes: 0, patches: 0, paleness: 0.2, points: 1 },
+      { fur: 0x8a6a48, stripe: 0x3f2c1e, pale: 0xe9d6b8, patch: 0xffffff, eyes: 0xc7d84a, stripes: 1, patches: 0, paleness: 0.6, points: 0 },
+      { fur: 0xfbf6ec, stripe: 0x2f2b33, pale: 0xfffdf8, patch: 0x2f2b33, eyes: 0xe8b83a, stripes: 0, patches: 0.45, paleness: 0.5, points: 0 },
+    ],
+    /** Hex color of the golden one. */
+    goldenColor: 0xf2ab1f,
+    /** Words in the middle of the screen when Cleave gives one a haircut, and when the golden one is hit. */
+    shearedText: 'LION CUT! ✂️',
+    goldenText: 'GOLDEN CAT! ✨',
   },
   /** One animal for each spot, 1 to 20 of them. Chickens live in the first world. */
   chickens: {
@@ -110,25 +122,30 @@ export const REMIX = {
     spots: [[-5, 23], [4, 19], [-11, 14], [9, 13], [-3, 4], [12, 2], [-9, -8], [5, -10]] as Spot[],
   },
 
-  /** The stone giant that sleeps until a spell hits near it. It is the only thing that fights back. */
-  guardian: {
+  /** The giant cat that sleeps until a spell hits near it. It is the only thing that fights back. */
+  giantCat: {
     /** Over its health bar. */
-    name: 'ANCIENT STONE GUARDIAN',
+    name: 'OLD MOSSBACK',
     /** Where it sleeps. Keep it off the buildings and the stream. */
-    spot: [15, -10] as Spot,
+    spot: [9.5, 20.5] as Spot,
+    /** Which way it lies, in radians: 0 looks toward larger z, where the player starts, and more turns it to larger x. */
+    facing: -0.85,
+    /** How many times as large as a small cat. 2 to 6. */
+    size: 5,
     /** Hits it takes, one mark in the bar for each. Most spells take 1, a meteor 2, Zenith 5. A whole number, 1 to 9. */
     health: 5,
     /** Metres a second. How fast it comes. 1 to 8. */
     walkSpeed: 3.35,
-    /** Metres. A spell this close wakes it. 6 to 40. */
-    wakeDistance: 19,
-    /** Metres. Its slam throws the wizard back from this close. 6 to 20. */
+    /** Metres. A spell that passes this close wakes it. One within 6 metres hits it too. 7 to 40. */
+    wakeDistance: 8.5,
+    /** Metres. Its paw throws the wizard back from this close. 6 to 20. */
     slamReach: 8.5,
-    /** Seconds of rest between two slams. 0.5 to 8. */
+    /** Seconds of rest between two swipes. 0.5 to 8. */
     slamPause: 3.2,
-    /** Words in the middle of the screen when it wakes and when it falls. */
-    wakeText: 'ANCIENT GUARDIAN AWAKENED!',
-    fallText: 'GUARDIAN FELLED!',
+    /** Words in the middle of the screen when it wakes and when it is beaten, and in the hint beside the sleeping cat. */
+    wakeText: 'YOU WOKE THE CAT!',
+    fallText: 'BELLY RUB! 🐾',
+    asleepText: 'Shh · Old Mossback is asleep',
   },
 
   /** The giant mushrooms that throw the wizard into the air. */
@@ -149,20 +166,21 @@ export const REMIX = {
   /**
    * The three worlds, in the order the black hole visits them. In each: `name` and `pull` are on the label, `gravity`
    * multiplies the gravity of the player (0.3 to 1.5), `colour` is a CSS color for the label and the banner, `ground`
-   * is a hex tint over the soil, `banner` shows on arrival, and `stone` and `moss` are the hex colors of the guardian.
+   * is a hex tint over the soil, `banner` shows on arrival, and `fur`, `stripe` and `moss` are the hex colors of the
+   * giant cat there.
    */
   worlds: {
     meadow: {
-      name: 'VERDANT MEADOW', pull: '1.0G', gravity: 1.0, colour: '#7ce8a0', ground: 0xffffff, banner: 'VERDANT MEADOW 🌿',
-      stone: 0x6f7276, moss: 0x4f7842,
+      name: 'WHISKER MEADOW', pull: '1.0G', gravity: 1.0, colour: '#7ce8a0', ground: 0xffffff, banner: 'WHISKER MEADOW 🐾',
+      fur: 0x8b9099, stripe: 0x43474f, moss: 0x4f7842,
     },
     mars: {
       name: 'CRIMSON ARES', pull: '0.68G', gravity: 0.68, colour: '#ff8a48', ground: 0xe68862, banner: 'CRIMSON ARES 🪐',
-      stone: 0x3a2522, moss: 0xd44b1c,
+      fur: 0xb4623c, stripe: 0x4a1d18, moss: 0xd9861c,
     },
     aether: {
       name: 'AETHERIA PRIME', pull: '0.56G', gravity: 0.56, colour: '#78f2ff', ground: 0x6280c8, banner: 'AETHERIA PRIME ✨',
-      stone: 0x282448, moss: 0x7c48ff,
+      fur: 0x7d78b8, stripe: 0x2c2560, moss: 0x7c48ff,
     },
   },
 

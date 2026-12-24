@@ -113,7 +113,7 @@ export class HandTracker {
     this.video.playsInline = true;
     this.video.muted = true;
     try {
-      const saved = localStorage.getItem('wizard.followLabel');
+      const saved = localStorage.getItem('whisker-valley.followLabel');
       if (saved === 'Left' || saved === 'Right') this.followLabel = saved;
     } catch { /* storage blocked: keep the default */ }
   }
@@ -144,7 +144,7 @@ export class HandTracker {
     this.other = null;
     this.otherSeen = -1e9;
     for (const l of this.listeners) l(null);
-    try { localStorage.setItem('wizard.followLabel', this.followLabel); } catch { /* ignore */ }
+    try { localStorage.setItem('whisker-valley.followLabel', this.followLabel); } catch { /* ignore */ }
   }
 
   onFrame(fn: (f: HandFrame | null) => void): void { this.listeners.push(fn); }
