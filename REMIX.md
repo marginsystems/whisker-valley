@@ -147,4 +147,4 @@ node ../openwebarcade.mjs check dist
 
 ## Credit
 
-`LICENSE` (MIT) and every copyright line stay as they are. The Credits part of `README.md` stays, and `public/assets/nature/LICENSE-Quaternius.txt` stays in the build. Add your own name in a line of its own at the end of the Credits, not in their place. The line that says this is a remix of Wizard stays too.
+`LICENSE` (MIT) and every copyright line stay as they are. The Credits part of `README.md` stays, and `public/assets/nature/LICENSE-Quaternius.txt` stays in the build. Add your own name in a line of its own at the end of the Credits, not in their place. The line that says this is a remix of Wizard stays too. Please also keep the "Built by Mergestorm" line at the bottom of the menu (`#maker` in `index.html`) and add your own name beside it.
