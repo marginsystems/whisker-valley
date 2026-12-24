@@ -7,6 +7,7 @@ import { heightAt, PATHS, pathDistance, STREAM_HALF_WIDTH, streamInfo } from './
 import { mulberry32, Spring } from './util.ts';
 import type { Effects } from './fx/effects.ts';
 import type { Sfx } from './audio.ts';
+import { REMIX } from './remix.config.ts';
 
 /**
  * Props that fly, split and shatter. Each prop is a sleeping Rapier body until a
@@ -59,7 +60,7 @@ const MATERIAL_OF: Record<string, Template['material']> = {
 
 const DENSITY: Record<Template['material'], number> = { wood: 0.45, stone: 1.6, straw: 0.25, metal: 2 };
 
-const RESPAWN_SECONDS = 11;
+const RESPAWN_SECONDS = REMIX.town.propRespawnSeconds;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const _m = new THREE.Matrix4();
 const DISTURBED_RESPAWN_SECONDS = 24;

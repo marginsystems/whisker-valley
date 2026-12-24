@@ -3,6 +3,7 @@ import { type Kit, KitInstancer, paintedCell, pieceBox } from './kit.ts';
 import { clearGrass, heightAt, type Terrain } from './terrain.ts';
 import type { Physics } from '../physics.ts';
 import { mulberry32 } from '../util.ts';
+import { REMIX } from '../remix.config.ts';
 import { KitCollector, type Placer } from './blueprint.ts';
 import { mergeByMaterial, partsOf } from '../slice.ts';
 import type { Blueprint } from '../chunks.ts';
@@ -39,11 +40,11 @@ interface House {
 
 const HOUSES: House[] = [
   // The cottage the spawn path leads to, like the reference's half-timbered house.
-  { cx: -9, cz: -13, w: 8, d: 6, storeys: 1, roof: 'gable', door: 's', timber: 'studs', roofColour: 0xb23a26, porch: true },
+  { cx: -9, cz: -13, w: 8, d: 6, storeys: 1, roof: 'gable', door: 's', timber: 'studs', roofColour: REMIX.town.roofColors.cottage, porch: true },
   // A second cozy half-timbered barn/inn across the village square near the stream.
-  { cx: 11, cz: -27, w: 8, d: 6, storeys: 1, roof: 'gable', door: 's', timber: 'brace', roofColour: 0xc2552d, porch: true },
+  { cx: 11, cz: -27, w: 8, d: 6, storeys: 1, roof: 'gable', door: 's', timber: 'brace', roofColour: REMIX.town.roofColors.inn, porch: true },
   // A stone house half hidden in the trees on the left.
-  { cx: -46, cz: -30, w: 6, d: 6, storeys: 2, roof: 'gable', door: 's', stone: true, roofColour: 0x5a6a8a },
+  { cx: -46, cz: -30, w: 6, d: 6, storeys: 2, roof: 'gable', door: 's', stone: true, roofColour: REMIX.town.roofColors.stoneHouse },
 ];
 
 export interface Footprint { cx: number; cz: number; hw: number; hd: number }

@@ -1,19 +1,21 @@
 /** The landmarks of the valley: what there is to bring down, and which of them still stand. */
+import { REMIX } from './remix.config.ts';
 
+const CALLED = REMIX.town.landmarkNames;
 /** Their names, and the buildings each one is made of (src/world/town.ts). The floor of the temple lies flat already. */
 const NAMES: [string, RegExp][] = [
-  ['Cottage', /^house -9,/],
-  ['Inn', /^house 11,/],
-  ['Stone house', /^house -46,/],
-  ['Stone tower', /^stone tower$/],
-  ['Windmill', /^windmill$/],
-  ['Bell tower', /^Monument$/],
-  ['Temple', /^ruins_(col|lintel|tie)_/],
-  ['Chapel', /^Chapel_/],
-  ['Crypt', /^Mausoleum$/],
-  ['Well', /^Well_/],
-  ['Stone bridge', /^stone_bridge$/],
-  ['Standing stones', /^monolith_/],
+  [CALLED.cottage, /^house -9,/],
+  [CALLED.inn, /^house 11,/],
+  [CALLED.stoneHouse, /^house -46,/],
+  [CALLED.stoneTower, /^stone tower$/],
+  [CALLED.windmill, /^windmill$/],
+  [CALLED.bellTower, /^Monument$/],
+  [CALLED.temple, /^ruins_(col|lintel|tie)_/],
+  [CALLED.chapel, /^Chapel_/],
+  [CALLED.crypt, /^Mausoleum$/],
+  [CALLED.well, /^Well_/],
+  [CALLED.bridge, /^stone_bridge$/],
+  [CALLED.standingStones, /^monolith_/],
 ];
 /** With less than this share of its walls left standing, a landmark is down. */
 const DOWN = 0.5;

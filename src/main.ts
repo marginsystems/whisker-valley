@@ -38,6 +38,7 @@ import { FirstPersonStaff } from './fp-staff.ts';
 import { playGesture } from './hand/synthetic.ts';
 import { installUiSprings } from './util.ts';
 import { Words } from './words.ts';
+import { REMIX } from './remix.config.ts';
 import { Segments } from './segments.ts';
 import { applyValleyBounce, createValleyBounceController, patchValleyMaterial } from './render/valley-bounce.ts';
 import { buildValleyBounceScene, resolveValleyBounceTheme } from './render/valley-bounce-scene.ts';
@@ -193,13 +194,10 @@ async function main(): Promise<void> {
 
   // ---- Interplanetary Black Hole Warp (3 distinct worlds!) -----------------
   const PLANET_ORDER: PlanetId[] = ['meadow', 'mars', 'aether'];
-  const PLANET_META: Record<PlanetId, { name: string; grav: string; gravityScale: number; colour: string; terrainTint: number; banner: string }> = {
-    meadow: { name: 'VERDANT MEADOW', grav: '1.0G', gravityScale: 1.0, colour: '#7ce8a0', terrainTint: 0xffffff, banner: 'VERDANT MEADOW 🌿' },
-    mars:   { name: 'CRIMSON ARES',   grav: '0.68G', gravityScale: 0.68, colour: '#ff8a48', terrainTint: 0xe68862, banner: 'CRIMSON ARES 🪐' },
-    aether: { name: 'AETHERIA PRIME', grav: '0.56G', gravityScale: 0.56, colour: '#78f2ff', terrainTint: 0x6280c8, banner: 'AETHERIA PRIME ✨' },
-  };
+  const PLANET_META = REMIX.worlds;
   let warping = false;
   const terrainMat = terrain.mesh.material as THREE.MeshStandardMaterial;
+  terrainMat.color.setHex(PLANET_META.meadow.ground);
   const applyPlanet = (p: PlanetId, restoreWorld = true): void => {
     const meta = PLANET_META[p];
     lighting.setPlanet(p);
@@ -207,9 +205,9 @@ async function main(): Promise<void> {
     life.setPlanet(p);
     monuments.setPlanet(p);
     creatures.setPlanet(p);
-    terrainMat.color.setHex(meta.terrainTint);
-    player.gravityScale = meta.gravityScale;
-    hud.setPlanet(meta.name, meta.grav, meta.colour);
+    terrainMat.color.setHex(meta.ground);
+    player.gravityScale = meta.gravity;
+    hud.setPlanet(meta.name, meta.pull, meta.colour);
     if (restoreWorld) {
       ground.reset();
       props.resetAll();
@@ -637,7 +635,7 @@ async function main(): Promise<void> {
     } else if (!standing && !celebrated) {
       celebrated = true;
       coach.stands([]);
-      hud.news('The valley is yours', 2.8);
+      hud.news(REMIX.town.allDownText, 2.8);
       sfx.fanfare();
       fx.punch(0.22, 0.2, 0.1, 0.08, 0xffdf9a);
       goldUntil = now + 6;

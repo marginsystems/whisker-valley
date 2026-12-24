@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { REMIX } from './remix.config.ts';
 
 /**
  * Game audio. Sound effects, the meadow ambience and the music are samples
@@ -51,9 +52,7 @@ const BANK: Record<SoundName, SoundDef> = {
 
 const AUDIO_DIR = `${import.meta.env.BASE_URL}assets/audio/`;
 const MUTE_KEY = 'wizard-game.muted';
-const MASTER_GAIN = 0.9;
-const MUSIC_GAIN = 0.22;
-const AMBIENCE_GAIN = 0.3;
+const { master: MASTER_GAIN, music: MUSIC_GAIN, ambience: AMBIENCE_GAIN } = REMIX.sound;
 const PITCH_JITTER = 0.06;
 
 interface Voice { src: AudioBufferSourceNode; gain: GainNode; end: number }

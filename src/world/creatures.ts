@@ -8,6 +8,7 @@ import { randomInSphere } from '../fx/effects.ts';
 import type { Sfx } from '../audio.ts';
 import type { SpellKind } from '../hand/gestures.ts';
 import type { Chunks } from '../chunks.ts';
+import { REMIX } from '../remix.config.ts';
 
 export interface CreatureEvent {
   banner: string;
@@ -176,7 +177,7 @@ export class ValleyCreatures {
     this.spawnAetherLife(rand);
     this.spawnToadstools(rand);
     this.spawnCrystals(rand);
-    this.guardian = this.createGuardian(15, -10);
+    this.guardian = this.createGuardian(...REMIX.guardian.spot);
     this.group.add(this.guardian.root);
   }
 
@@ -188,14 +189,13 @@ export class ValleyCreatures {
     this.aetherGroup.visible = p === 'aether';
     if (p === 'meadow') {
       this.toadCapMat.color.setHex(0xe8435b); this.toadCapMat.emissive.setHex(0x520b24);
-      this.guardianStoneMat.color.setHex(0x6f7276); this.guardianMossMat.color.setHex(0x4f7842);
     } else if (p === 'mars') {
       this.toadCapMat.color.setHex(0xff7426); this.toadCapMat.emissive.setHex(0xa82a08);
-      this.guardianStoneMat.color.setHex(0x3a2522); this.guardianMossMat.color.setHex(0xd44b1c);
     } else {
       this.toadCapMat.color.setHex(0x38d8ff); this.toadCapMat.emissive.setHex(0x2850e8);
-      this.guardianStoneMat.color.setHex(0x282448); this.guardianMossMat.color.setHex(0x7c48ff);
     }
+    this.guardianStoneMat.color.setHex(REMIX.worlds[p].stone);
+    this.guardianMossMat.color.setHex(REMIX.worlds[p].moss);
     this.reset();
   }
 
@@ -248,7 +248,7 @@ export class ValleyCreatures {
     const ringCapMat = new THREE.MeshStandardMaterial({ color: 0xb47dff, emissive: 0x6236cc, emissiveIntensity: 0.65, roughness: 0.4 });
 
     // Three scenic launch pads in open meadow clearings: near spawn path, by the windmill, and before the stone bridge!
-    const spots: [number, number][] = [[-5.5, 16.5], [-21, 11], [16, -19]];
+    const spots = REMIX.toadstools.spots;
     for (const [x, z] of spots) {
       const root = new THREE.Group();
       const y = heightAt(x, z);
@@ -318,10 +318,7 @@ export class ValleyCreatures {
     const amberMat = new THREE.MeshStandardMaterial({ color: 0xffb636, emissive: 0xe66e14, emissiveIntensity: 0.78, roughness: 0.2, transparent: true, opacity: 0.88 });
     const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xfff8e8 });
     const pupilMat = new THREE.MeshBasicMaterial({ color: 0x160a10 });
-    const spots: [number, number][] = [
-      [-6, 22], [-9, 18], [-3, 15], [7, 21], [11, 17], [4, 11],
-      [-17, 9], [-20, 4], [14, 7], [17, 1], [-3, -5], [6, -12],
-    ];
+    const spots = REMIX.slimes.spots;
     const domeGeo = new THREE.SphereGeometry(0.58, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.68);
     domeGeo.scale(1.12, 0.92, 1.12);
     const eyeGeo = new THREE.SphereGeometry(0.11, 8, 6);
@@ -364,10 +361,7 @@ export class ValleyCreatures {
     const tentGeo = new THREE.CylinderGeometry(0.035, 0.012, 1.5, 5);
     tentGeo.translate(0, -0.75, 0);
 
-    const jellySpots: [number, number][] = [
-      [-8, 20], [6, 22], [-16, 12], [14, 11], [0, 8],
-      [-12, -2], [10, -4], [-4, -14], [18, -10], [-22, -4],
-    ];
+    const jellySpots = REMIX.jellyfish.spots;
     jellySpots.forEach(([x, z], idx) => {
       const root = new THREE.Group();
       const bell = new THREE.Mesh(bellGeo, idx % 2 === 0 ? cyanBell : magBell);
@@ -391,7 +385,7 @@ export class ValleyCreatures {
     // 8 Glowing Moon-Bunnies bounding in dreamy low-gravity arcs!
     const bunnyMat = new THREE.MeshStandardMaterial({ color: 0xe8d8ff, emissive: 0x8d6bff, emissiveIntensity: 0.95, roughness: 0.4 });
     const earTipMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 3.2, 3.8) });
-    const bunnySpots: [number, number][] = [[-5, 23], [4, 19], [-11, 14], [9, 13], [-3, 4], [12, 2], [-9, -8], [5, -10]];
+    const bunnySpots = REMIX.bunnies.spots;
     const bBodyGeo = new THREE.SphereGeometry(0.28, 10, 8);
     const bEarGeo = new THREE.CapsuleGeometry(0.055, 0.32, 4, 6);
     bEarGeo.translate(0, 0.22, 0);
@@ -475,10 +469,10 @@ export class ValleyCreatures {
   // ---- Sheep ---------------------------------------------------------------
 
   private spawnSheep(rand: () => number): void {
-    const woolMat = new THREE.MeshStandardMaterial({ color: 0xf6f3ea, roughness: 0.94 });
-    const goldWoolMat = new THREE.MeshStandardMaterial({ color: 0xffd84d, emissive: 0xffa818, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.45 });
-    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xffb3c1, roughness: 0.85 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x26232a, roughness: 0.85 });
+    const woolMat = new THREE.MeshStandardMaterial({ color: REMIX.sheep.woolColor, roughness: 0.94 });
+    const goldWoolMat = new THREE.MeshStandardMaterial({ color: REMIX.sheep.goldenColor, emissive: 0xffa818, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.45 });
+    const pinkMat = new THREE.MeshStandardMaterial({ color: REMIX.sheep.skinColor, roughness: 0.85 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: REMIX.sheep.faceColor, roughness: 0.85 });
     const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const pupilMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
 
@@ -498,13 +492,9 @@ export class ValleyCreatures {
     for (const g of puffGeos) g.dispose();
 
     // Pastures dotted around spawn meadow, windmill, cottage, and ruins!
-    const spots: [number, number][] = [
-      [-6, 22], [-9, 19], [-4, 17], [7, 21], [10, 18], [5, 13],
-      [-18, 10], [-21, 6], [-16, 1], [15, 7], [18, 3], [12, -2],
-      [-2, -4], [7, -11],
-    ];
+    const spots = REMIX.sheep.spots;
     spots.forEach(([x, z], idx) => {
-      const golden = idx === 3; // One shimmering rare Golden Sheep right near the sunlit path!
+      const golden = idx === REMIX.sheep.goldenOne; // One shimmering rare Golden Sheep right near the sunlit path!
       const root = new THREE.Group();
       const body = new THREE.Group();
       body.position.y = 0.56;
@@ -594,9 +584,7 @@ export class ValleyCreatures {
     const redMat = new THREE.MeshStandardMaterial({ color: 0xe63232, roughness: 0.65 });
     const beakMat = new THREE.MeshStandardMaterial({ color: 0xffaa24, roughness: 0.6 });
 
-    const spots: [number, number][] = [
-      [-6, -7], [-11, -8], [-4, -10], [2, -9], [-14, -12], [5, -14], [-8, -3], [1, -5],
-    ];
+    const spots = REMIX.chickens.spots;
     spots.forEach(([x, z], idx) => {
       const root = new THREE.Group();
       const bodyMat = idx % 3 === 0 ? rustMat : whiteMat;
@@ -653,8 +641,8 @@ export class ValleyCreatures {
 
   private createGuardian(x: number, z: number): Guardian {
     const root = new THREE.Group();
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6f7276, roughness: 0.92, flatShading: true });
-    const mossMat = new THREE.MeshStandardMaterial({ color: 0x4f7842, roughness: 0.95, flatShading: true });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: REMIX.worlds.meadow.stone, roughness: 0.92, flatShading: true });
+    const mossMat = new THREE.MeshStandardMaterial({ color: REMIX.worlds.meadow.moss, roughness: 0.95, flatShading: true });
     this.guardianStoneMat = stoneMat;
     this.guardianMossMat = mossMat;
     const eyeMat = new THREE.MeshStandardMaterial({ color: 0x78e2ff, emissive: 0x3eb8ff, emissiveIntensity: 1.4, roughness: 0.2 });
@@ -720,7 +708,7 @@ export class ValleyCreatures {
     return {
       root, torso, head, leftArm, rightArm, leftLeg, rightLeg, eyeMat, coreMat,
       home: pos.clone(), pos, vel: new THREE.Vector3(), rotY: 2.5,
-      hp: 5, maxHp: 5, state: 'sleep', timer: 0, slamCooldown: 0, slammed: false, walkPhase: 0, lastStepSign: 1, hitFlash: 0,
+      hp: REMIX.guardian.health, maxHp: REMIX.guardian.health, state: 'sleep', timer: 0, slamCooldown: 0, slammed: false, walkPhase: 0, lastStepSign: 1, hitFlash: 0,
     };
   }
 
@@ -790,7 +778,7 @@ export class ValleyCreatures {
 
       if (spell === 'cleave' && d < 6.5 && this.time > s.shearedUntil) {
         // Cartoon Cleave wool shear!!
-        s.shearedUntil = this.time + 14;
+        s.shearedUntil = this.time + REMIX.sheep.regrowSeconds;
         s.woolGroup.visible = false;
         s.state = 'flee';
         s.timer = 4.5;
@@ -811,7 +799,7 @@ export class ValleyCreatures {
           this.goldenFireworks(s.pos);
         } else if (!shearedAny) {
           shearedAny = true;
-          this.onEvent?.({ banner: 'SHEEP SHEARED!', colour: '#ffb3c1' });
+          this.onEvent?.({ banner: REMIX.sheep.shearedText, colour: '#ffb3c1' });
         }
         continue;
       }
@@ -943,7 +931,7 @@ export class ValleyCreatures {
     if (g.state === 'dead') return;
     const dg = Math.min(g.pos.distanceTo(centre), distPointToSegment(g.pos.clone().add(new THREE.Vector3(0, 2, 0)), origin, target));
     const directHit = dg < (spell === 'zenith' ? 22 : spell === 'meteor' ? 12 : 6.2);
-    const disturb = g.state === 'sleep' && dg < 19;
+    const disturb = g.state === 'sleep' && dg < REMIX.guardian.wakeDistance;
     if (directHit) {
       const dmg = spell === 'zenith' ? 5 : spell === 'meteor' ? 2 : 1;
       g.hp -= dmg;
@@ -966,7 +954,7 @@ export class ValleyCreatures {
         this.fx.fireBurst(g.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), 5.5);
         this.fx.sparks(g.pos.clone().add(new THREE.Vector3(0, 2.5, 0)), new THREE.Color(1.2, 3.2, 6.0), 80, 16, 0.38, 6);
         this.fx.shake(0.95);
-        this.onEvent?.({ banner: 'GUARDIAN FELLED!', colour: '#8fd8ff' });
+        this.onEvent?.({ banner: REMIX.guardian.fallText, colour: '#8fd8ff' });
       } else {
         const wasSleep = g.state === 'sleep';
         g.state = 'stagger';
@@ -975,7 +963,7 @@ export class ValleyCreatures {
         g.vel.set(knock.x * 8, 3.2, knock.z * 8);
         this.wakeGuardianVisuals(g);
         this.sfx.guardianStomp(g.pos);
-        if (wasSleep) this.onEvent?.({ banner: 'ANCIENT GUARDIAN AWAKENED!', colour: '#ffae42' });
+        if (wasSleep) this.onEvent?.({ banner: REMIX.guardian.wakeText, colour: '#ffae42' });
       }
     } else if (disturb) {
       g.state = 'wake';
@@ -983,7 +971,7 @@ export class ValleyCreatures {
       this.wakeGuardianVisuals(g);
       this.sfx.guardianStomp(g.pos);
       this.fx.shakeAt(g.pos, playerPos, 0.55, 45);
-      this.onEvent?.({ banner: 'ANCIENT GUARDIAN AWAKENED!', colour: '#ffae42' });
+      this.onEvent?.({ banner: REMIX.guardian.wakeText, colour: '#ffae42' });
     }
   }
 
@@ -997,7 +985,7 @@ export class ValleyCreatures {
 
   private goldenFireworks(at: THREE.Vector3): void {
     this.sfx.fanfare();
-    this.onEvent?.({ banner: 'GOLDEN FLEECE! ✨', colour: '#ffe066' });
+    this.onEvent?.({ banner: REMIX.sheep.goldenText, colour: '#ffe066' });
     const cols = [
       new THREE.Color(5, 3.8, 0.5),
       new THREE.Color(4.5, 1.2, 3.5),
@@ -1019,7 +1007,7 @@ export class ValleyCreatures {
   private detonateCrystal(cr: ArcaneCrystal, playerPos: THREE.Vector3, chained: boolean): void {
     if (!cr.alive) return;
     cr.alive = false;
-    cr.respawnAt = this.time + 18;
+    cr.respawnAt = this.time + REMIX.crystals.respawnSeconds;
     cr.gem.visible = false;
     cr.halo.visible = false;
     this.onCrystalsChanged?.(this.crystalAliveStates());
@@ -1055,7 +1043,7 @@ export class ValleyCreatures {
         g.root.visible = false;
         this.sfx.guardianStomp(g.pos);
         this.sfx.fanfare();
-        this.onEvent?.({ banner: 'GUARDIAN FELLED!', colour: '#8fd8ff' });
+        this.onEvent?.({ banner: REMIX.guardian.fallText, colour: '#8fd8ff' });
       } else {
         g.state = 'stagger';
         g.timer = 0.65;
@@ -1267,8 +1255,8 @@ export class ValleyCreatures {
           this.spawnSpores(m.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), 42);
           this.fx.ring(m.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), new THREE.Vector3(0, 1, 0), new THREE.Color(4.0, 1.4, 3.2), 0.5, 4.5, 0.45, 0.25);
           this.fx.shake(0.28);
-          this.onPlayerLaunch?.(new THREE.Vector3(dx * 2.4, 18.5, dz * 2.4), 3.4);
-          this.onEvent?.({ banner: 'BOING! 🍄', colour: '#ff8ec7' });
+          this.onPlayerLaunch?.(new THREE.Vector3(dx * 2.4, REMIX.toadstools.launchSpeed, dz * 2.4), 3.4);
+          this.onEvent?.({ banner: REMIX.toadstools.text, colour: '#ff8ec7' });
         }
       }
     }
@@ -1390,7 +1378,7 @@ export class ValleyCreatures {
 
       // Startle if player runs/walks close!
       const dPlayer = s.pos.distanceTo(playerPos);
-      const scareDist = playerSpeed > 5.5 ? 9.5 : 5.8;
+      const scareDist = playerSpeed > 5.5 ? REMIX.sheep.scareDistanceRunning : REMIX.sheep.scareDistance;
       if (dPlayer < scareDist && s.state !== 'flee') {
         s.state = 'flee';
         s.timer = 2.8 + Math.random() * 1.5;
@@ -1409,7 +1397,7 @@ export class ValleyCreatures {
           const wantYaw = Math.atan2(away.x, away.z);
           s.rotY = lerpAngle(s.rotY, wantYaw, 9 * dt);
         }
-        moveSpeed = this.time < s.shearedUntil ? 6.8 : 5.4;
+        moveSpeed = this.time < s.shearedUntil ? REMIX.sheep.shornFleeSpeed : REMIX.sheep.fleeSpeed;
         if (s.timer <= 0 && dPlayer > 11) { s.state = 'graze'; s.timer = 2 + Math.random() * 3; }
       } else if (s.state === 'wander') {
         const toT = s.target.clone().sub(s.pos).setY(0);
@@ -1418,7 +1406,7 @@ export class ValleyCreatures {
           s.timer = 2.5 + Math.random() * 4;
         } else {
           s.rotY = lerpAngle(s.rotY, Math.atan2(toT.x, toT.z), 4 * dt);
-          moveSpeed = 1.45;
+          moveSpeed = REMIX.sheep.walkSpeed;
         }
       } else {
         // Grazing
@@ -1598,7 +1586,7 @@ export class ValleyCreatures {
               s.timer = 3.0;
             }
           }
-          if (dist < 8.5) {
+          if (dist < REMIX.guardian.slamReach) {
             const away = toP.clone().normalize();
             this.onPlayerLaunch?.(new THREE.Vector3(away.x * 11, 8.2, away.z * 11), 1.4);
           }
@@ -1606,11 +1594,11 @@ export class ValleyCreatures {
       }
       if (g.timer <= 0) {
         g.state = 'chase';
-        g.slamCooldown = 3.2;
+        g.slamCooldown = REMIX.guardian.slamPause;
         g.coreMat.emissiveIntensity = 3.8;
       }
     } else if (dist > 5.8) {
-      const spd = 3.35;
+      const spd = REMIX.guardian.walkSpeed;
       g.pos.x += Math.sin(g.rotY) * spd * dt;
       g.pos.z += Math.cos(g.rotY) * spd * dt;
       g.walkPhase += dt * 4.2;

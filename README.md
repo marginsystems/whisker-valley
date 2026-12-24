@@ -51,6 +51,10 @@ npm run dev
 
 Open http://localhost:8793. A browser only gives a page the camera on `localhost` or over `https`. `npm test` runs the tests, `npm run build` writes the game to `dist/`, and [perf/](perf/README.md) measures the frame rate and photographs every screen.
 
+## Remix it
+
+Make it your own: tell your coding agent "remix this game, but make the sheep cats". [REMIX.md](REMIX.md) tells it how the game is built and where the fun parts are, and `src/remix.config.ts` holds the numbers, colors and words worth changing first. Then [put your remix on Open Web Arcade](https://openwebarcade.com/games/wizard/remix).
+
 ## How it is made
 
 - `src/hand/`: `tracker.ts` finds both hands in the webcam picture, `gestures.ts` turns the casting hand into spells, `steer.ts` turns the other one into walking, `startup.ts` downloads the tracker and says what went wrong, and `synthetic.ts` is a pretend hand for tests (`window.__wizard.gesture('cleave')`).

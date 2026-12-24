@@ -9,6 +9,7 @@ import type { SpellKind } from './hand/gestures.ts';
 import { heightAt, STREAM_HALF_WIDTH, streamInfo } from './world/terrain.ts';
 import { type Kit, piece } from './world/kit.ts';
 import { partsOf, shatterParts } from './slice.ts';
+import { REMIX } from './remix.config.ts';
 
 /**
  * The four spells. Each one is a moving effect that queries the physics world
@@ -50,15 +51,7 @@ const RUBBLE_BREAK_BUDGET_MS = 6;
  */
 const CARVE_BUDGET_MS = 10;
 
-export const SPELL_INFO: Record<SpellKind, { name: string; colour: string; cooldown: number }> = {
-  cleave: { name: 'Cleave', colour: '#8fd8ff', cooldown: 0.28 },
-  fireball: { name: 'Fireball', colour: '#ff9b4d', cooldown: 0.32 },
-  push: { name: 'Force Push', colour: '#c9a2ff', cooldown: 0.55 },
-  meteor: { name: 'Meteor', colour: '#ffcf6a', cooldown: 1.05 },
-  zenith: { name: 'Zenith', colour: '#ffe066', cooldown: 2.4 },
-  bolt: { name: 'Lightning', colour: '#78d8ff', cooldown: 0.38 },
-  blackhole: { name: 'Black Hole', colour: '#c47dff', cooldown: 1.5 },
-};
+export const SPELL_INFO: Record<SpellKind, { name: string; colour: string; cooldown: number }> = REMIX.spells;
 
 const ACCRETION_FRAG = /* glsl */ `
   uniform float uTime;
@@ -704,7 +697,7 @@ export class Spells {
     const power = 0.85 + c.power * 0.5;
     const dir = c.target.clone().sub(c.origin).normalize();
     const pos = c.origin.clone().addScaledVector(dir, 0.4);
-    const vel = dir.clone().multiplyScalar(46);
+    const vel = dir.clone().multiplyScalar(REMIX.spellPower.fireballSpeed);
     const coreMat = createSolarMaterial(0.08, 1.05);
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.38 * power, 24, 16), coreMat);
     const shell = new THREE.Mesh(new THREE.SphereGeometry(0.66 * power, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.9, 0.12), transparent: true, opacity: 0.48, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }));
@@ -749,7 +742,7 @@ export class Spells {
           this.scene.remove(core);
           core.geometry.dispose(); shell.geometry.dispose();
           (core.material as THREE.Material).dispose(); (shell.material as THREE.Material).dispose();
-          this.explode(explodeAt, 6.5 * power, 1);
+          this.explode(explodeAt, REMIX.spellPower.fireballRadius * power, 1);
           return false;
         }
         return true;
@@ -812,7 +805,7 @@ export class Spells {
     const power = 0.9 + c.power * 0.5;
     const fwd = c.aim.clone().setY(c.aim.y * 0.5).normalize();
     const origin = c.origin.clone();
-    const range = 20 * power;
+    const range = REMIX.spellPower.pushRange * power;
     const coneCos = Math.cos(THREE.MathUtils.degToRad(38));
     this.sfx.whoosh(0.7, 180, 900, 1, 0.6);
     this.sfx.boom(0.45);
@@ -927,7 +920,7 @@ export class Spells {
         light.release();
         this.scene.remove(rock);
         glow.geometry.dispose(); (glow.material as THREE.Material).dispose();
-        this.impact(target, 9 * power);
+        this.impact(target, REMIX.spellPower.meteorRadius * power);
         return false;
       },
     });
@@ -1116,7 +1109,7 @@ export class Spells {
         sun.geometry.dispose(); sunMat.dispose();
         corona.geometry.dispose(); coronaMat.dispose();
         sig.mesh.geometry.dispose(); sig.mat.dispose();
-        this.solarImpact(target, 14.5 * power);
+        this.solarImpact(target, REMIX.spellPower.zenithRadius * power);
         return false;
       },
     });

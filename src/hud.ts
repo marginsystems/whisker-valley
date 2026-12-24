@@ -3,6 +3,7 @@ import { SPELL_INFO } from './spells.ts';
 import { CHAIN_MIN, type ShatterChain } from './chain.ts';
 import { uiSpring } from './util.ts';
 import { Words } from './words.ts';
+import { REMIX } from './remix.config.ts';
 
 const ICONS: Record<SpellKind, string> = {
   cleave: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 25C11 13 19 7 28 5"/><path d="M9 27c6-9 12-14 19-17" opacity=".55"/></svg>',
@@ -29,7 +30,7 @@ export class Hud {
   private comboPop = false;
   private crosshair = document.getElementById('crosshair')!;
   private bossBar = document.getElementById('boss-bar')!;
-  private bossPips = [...document.querySelectorAll<HTMLElement>('#boss-bar .boss-pips i')];
+  private bossPips = Array.from({ length: REMIX.guardian.health }, () => document.createElement('i'));
   private planetPill = document.getElementById('planet-pill')!;
   private planetName = new Words(this.planetPill.querySelector('b')!);
   private planetPull = new Words(this.planetPill.querySelector(':scope > span')!);
@@ -53,6 +54,12 @@ export class Hud {
 
   constructor(private chain: ShatterChain) {
     this.setBest();
+    const { name, pull, colour } = REMIX.worlds.meadow;
+    this.planetPill.style.setProperty('--world', colour);
+    this.planetName.set(name);
+    this.planetPull.set(pull);
+    this.bossBar.querySelector('.boss-title')!.textContent = REMIX.guardian.name;
+    this.bossBar.querySelector('.boss-pips')!.replaceChildren(...this.bossPips);
     const bar = document.getElementById('spellbar')!;
     bar.innerHTML = '';
     ORDER.forEach((k, i) => {

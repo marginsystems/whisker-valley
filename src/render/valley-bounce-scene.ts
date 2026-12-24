@@ -6,6 +6,7 @@ import type {
   BounceScene,
 } from '../three-kit/bounce-light/index.ts';
 import type { PlanetId, SkyMood } from '../world/sky.ts';
+import { REMIX } from '../remix.config.ts';
 import {
   PATHS,
   STREAM,
@@ -50,11 +51,7 @@ export const VALLEY_BOUNCE_LANDMARKS = {
     [-19, 3],
     [5, -18],
   ] as readonly (readonly [number, number])[],
-  toadstools: [
-    [-5.5, 16.5],
-    [-21, 11],
-    [16, -19],
-  ] as readonly (readonly [number, number])[],
+  toadstools: REMIX.toadstools.spots as readonly (readonly [number, number])[],
   stargate: {
     x: 25,
     z: -4,

@@ -6,6 +6,7 @@ import { clamp, damp, Spring } from './util.ts';
 import { heightAt } from './world/terrain.ts';
 import { buildStylizedStaff } from './fp-staff.ts';
 import type { SpellKind } from './hand/gestures.ts';
+import { REMIX } from './remix.config.ts';
 
 const SPAWN_X = 0, SPAWN_Z = 36;
 
@@ -17,10 +18,7 @@ const SPAWN_X = 0, SPAWN_Z = 36;
 
 const HALF_HEIGHT = 0.55;
 const RADIUS = 0.33;
-const WALK = 4.8;
-const RUN = 8.8;
-const JUMP = 9.4;
-const GRAVITY = 26;
+const { walkSpeed: WALK, runSpeed: RUN, jumpSpeed: JUMP, gravity: GRAVITY } = REMIX.player;
 const HEIGHT = 1.8;
 /** Lowest the follow camera goes over the ground, in metres: just over the tallest grass. */
 const CAMERA_CLEARANCE = 0.95;
@@ -57,7 +55,7 @@ export class Player {
   readonly view = new Spring(0, 120, 20);
   firstPerson = false;
   /** Planetary gravity multiplier (1.0 Earth Meadow, 0.68 Mars, 0.56 Aetheria). */
-  gravityScale = 1.0;
+  gravityScale = REMIX.worlds.meadow.gravity;
   /** Called when the player bumps into blocking props so resting barrels/fences give way cleanly. */
   onBump: ((pos: THREE.Vector3, dir: THREE.Vector3) => void) | null = null;
   private stuckTime = 0;
@@ -123,7 +121,7 @@ export class Player {
         for (const m of mats) {
           if (m instanceof THREE.MeshStandardMaterial && m.name === 'M_Char') {
             // Robe tint: the hero's coat in wizard violet.
-            m.color.setRGB(0.62, 0.52, 0.95, THREE.SRGBColorSpace);
+            m.color.setRGB(...REMIX.player.robeColor, THREE.SRGBColorSpace);
           }
         }
       }
@@ -197,8 +195,8 @@ export class Player {
     if (head) {
       head.getWorldScale(ws);
       const hat = new THREE.Group();
-      const felt = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.3, 0.2, 0.62, THREE.SRGBColorSpace), roughness: 0.85 });
-      const band = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.95, 0.75, 0.3, THREE.SRGBColorSpace), roughness: 0.4, metalness: 0.6 });
+      const felt = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...REMIX.player.hatColor, THREE.SRGBColorSpace), roughness: 0.85 });
+      const band = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...REMIX.player.hatBandColor, THREE.SRGBColorSpace), roughness: 0.4, metalness: 0.6 });
       const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.03, 32), felt);
       const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 24, 6, true), felt);
       // Bend the cone tip back a little.

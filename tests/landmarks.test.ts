@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Landmarks } from '../src/landmarks.ts';
+import { REMIX } from '../src/remix.config.ts';
+
+const { windmill, chapel, well } = REMIX.town.landmarkNames;
 
 /** A valley of three landmarks, one of them made of two buildings, with something else in between. */
 function valley() {
@@ -14,7 +17,7 @@ function valley() {
 
 test('only the landmarks of the valley count', () => {
   const { landmarks, left } = valley();
-  assert.deepEqual(landmarks.all.map((l) => l.name), ['Windmill', 'Chapel', 'Well']);
+  assert.deepEqual(landmarks.all.map((l) => l.name), [windmill, chapel, well]);
   assert.equal(left().length, 3);
 });
 
@@ -23,8 +26,8 @@ test('a landmark is down once less than half of it stands, and is told once', ()
   leave('windmill', 5);
   assert.deepEqual(fallen(), []);
   leave('windmill', 4.9);
-  assert.deepEqual(fallen(), ['Windmill']);
-  assert.deepEqual(left(), ['Chapel', 'Well']);
+  assert.deepEqual(fallen(), [windmill]);
+  assert.deepEqual(left(), [chapel, well]);
   leave('windmill', 0);
   assert.deepEqual(fallen(), []);
 });
@@ -34,7 +37,7 @@ test('all the buildings of a landmark count together', () => {
   leave('Well_roof', 0);
   assert.deepEqual(fallen(), []);
   leave('Well_ring', 9);
-  assert.deepEqual(fallen(), ['Well']);
+  assert.deepEqual(fallen(), [well]);
 });
 
 test('a valley that is built again stands again, and can come down again', () => {
