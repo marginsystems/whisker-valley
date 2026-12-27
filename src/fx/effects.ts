@@ -120,9 +120,16 @@ export class Effects {
   fogBlend = 0;
   readonly shakeOffset = new THREE.Vector3();
   readonly shakeRot = new THREE.Euler();
+  private scene: THREE.Scene;
+  private post: Post;
+  private field: FieldUniforms;
   private scorchTexture: THREE.Texture;
+  private disposed = false;
 
-  constructor(private scene: THREE.Scene, private post: Post, private field: FieldUniforms) {
+  constructor(scene: THREE.Scene, post: Post, field: FieldUniforms) {
+    this.scene = scene;
+    this.post = post;
+    this.field = field;
     scene.add(this.glow.points, this.smoke.points);
     // Keep flash light pool lean (3 PointLights) so PBR fragment shaders stay fast at 60 FPS!
     for (let i = 0; i < 3; i++) {
@@ -447,6 +454,36 @@ export class Effects {
       b.v.w = b.strength * Math.max(0, (1 - k) * Math.cos(k * 2.2)) ;
     }
     void camera;
+  }
+
+  /** Disposes particle buffers, scorch texture, active ring/decal meshes, and flash lights. Idempotent. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.scene.remove(this.glow.points, this.smoke.points);
+    this.glow.dispose();
+    this.smoke.dispose();
+    for (const f of this.flashes) {
+      f.light.intensity = 0;
+      this.scene.remove(f.light);
+      f.light.dispose();
+    }
+    this.flashes.length = 0;
+    for (const r of this.rings) {
+      this.scene.remove(r.mesh);
+      r.mesh.geometry.dispose();
+      r.mat.dispose();
+    }
+    this.rings.length = 0;
+    for (const d of this.decals) {
+      this.scene.remove(d.mesh);
+      d.mesh.geometry.dispose();
+      (d.mesh.material as THREE.Material).dispose();
+    }
+    this.decals.length = 0;
+    for (const b of this.blasts) b.v.set(0, 0, 0, 0);
+    this.blasts.length = 0;
+    this.scorchTexture.dispose();
   }
 }
 

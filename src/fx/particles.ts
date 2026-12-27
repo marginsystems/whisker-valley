@@ -64,8 +64,11 @@ export class ParticleSystem {
   private posAttr: THREE.BufferAttribute;
   private sizeAttr: THREE.BufferAttribute;
   private colAttr: THREE.BufferAttribute;
+  private max: number;
+  private disposed = false;
 
-  constructor(private max: number, kind: 'glow' | 'smoke') {
+  constructor(max: number, kind: 'glow' | 'smoke') {
+    this.max = max;
     this.pos = new Float32Array(max * 3);
     this.vel = new Float32Array(max * 3);
     this.life = new Float32Array(max);
@@ -157,5 +160,13 @@ export class ParticleSystem {
     this.life[to] = this.life[from]!; this.maxLife[to] = this.maxLife[from]!;
     this.size0[to] = this.size0[from]!; this.size1[to] = this.size1[from]!;
     this.grav[to] = this.grav[from]!; this.drag[to] = this.drag[from]!;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.n = 0;
+    this.points.geometry.dispose();
+    (this.points.material as THREE.Material).dispose();
   }
 }

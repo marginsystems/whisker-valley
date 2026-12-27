@@ -50,7 +50,7 @@ const BANK: Record<SoundName, SoundDef> = {
   ambience:        { files: ['ambience'],                                 gain: 1,    voices: 1, gap: 0 },
 };
 
-const AUDIO_DIR = `${import.meta.env.BASE_URL}assets/audio/`;
+const AUDIO_DIR = `${import.meta.env?.BASE_URL ?? '/'}assets/audio/`;
 const MUTE_KEY = 'whisker-valley.muted';
 const { master: MASTER_GAIN, music: MUSIC_GAIN, ambience: AMBIENCE_GAIN } = REMIX.sound;
 const PITCH_JITTER = 0.06;
@@ -80,6 +80,7 @@ function loopBounds(buf: AudioBuffer): [number, number] {
 
 export class Sfx {
   private ctx: AudioContext | null = null;
+  private comp: DynamicsCompressorNode | null = null;
   private master!: GainNode;
   private sfxBus!: GainNode;
   private musicBus!: GainNode;
@@ -87,6 +88,8 @@ export class Sfx {
   private noise!: AudioBuffer;
   private listener: THREE.Vector3 | null = null;
   private _muted = readMuted();
+  private disposed = false;
+  private fetchAbort = new AbortController();
 
   /** Raw file bytes, fetched at construction (no AudioContext needed). */
   private raw = new Map<string, Promise<ArrayBuffer | null>>();
@@ -100,7 +103,7 @@ export class Sfx {
     for (const def of Object.values(BANK)) {
       for (const f of def.files) {
         if (this.raw.has(f)) continue;
-        this.raw.set(f, fetch(`${AUDIO_DIR}${f}.mp3`)
+        this.raw.set(f, fetch(`${AUDIO_DIR}${f}.mp3`, { signal: this.fetchAbort.signal })
           .then((r) => (r.ok ? r.arrayBuffer() : null))
           .catch(() => null));
       }
@@ -123,6 +126,7 @@ export class Sfx {
 
   /** Call from a user gesture: creates the AudioContext, decodes, starts loops. */
   unlock(): void {
+    if (this.disposed) return;
     if (this.ctx) { void this.ctx.resume(); return; }
     let ctx: AudioContext;
     try { ctx = new AudioContext(); } catch { return; }
@@ -133,6 +137,7 @@ export class Sfx {
     comp.ratio.value = 6;
     comp.attack.value = 0.003;
     comp.release.value = 0.25;
+    this.comp = comp;
     this.master = ctx.createGain();
     this.master.gain.value = this._muted ? 0 : MASTER_GAIN;
     this.master.connect(comp).connect(ctx.destination);
@@ -154,19 +159,22 @@ export class Sfx {
 
   private async decodeAll(): Promise<void> {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || this.disposed) return;
     const decode = async (file: string): Promise<AudioBuffer | null> => {
       try {
         const bytes = await this.raw.get(file);
-        if (!bytes) return null;
+        if (!bytes || this.disposed || this.ctx !== ctx) return null;
         // decodeAudioData detaches the buffer; copy so a retry stays possible.
-        return await ctx.decodeAudioData(bytes.slice(0));
+        const decoded = await ctx.decodeAudioData(bytes.slice(0));
+        if (this.disposed || this.ctx !== ctx) return null;
+        return decoded;
       } catch {
         return null;
       }
     };
     await Promise.all((Object.keys(BANK) as SoundName[]).map(async (name) => {
       const decoded = await Promise.all(BANK[name].files.map(decode));
+      if (this.disposed || this.ctx !== ctx) return;
       const ok = decoded.filter((b): b is AudioBuffer => b !== null);
       if (ok.length) this.buffers.set(name, ok);
       if (name === 'music' || name === 'ambience') this.startLoops();
@@ -175,7 +183,7 @@ export class Sfx {
 
   /** Music and ambience loop forever from the first gesture on. */
   private startLoops(): void {
-    if (!this.ctx) return;
+    if (this.disposed || !this.ctx) return;
     const start = (name: 'music' | 'ambience', bus: GainNode, fade: number): boolean => {
       const buf = this.buffers.get(name)?.[0];
       if (!buf || this.voices.get(name)?.length) return !!buf;
@@ -466,7 +474,7 @@ export class Sfx {
   /** One soft step of it. */
   giantStep(at?: THREE.Vector3): void { this.synthBoom(0.2, at); }
 
-  private purring: { gain: GainNode; now: number } | null = null;
+  private purring: { gain: GainNode; sources: AudioScheduledSourceNode[]; now: number } | null = null;
   /** The purr of the giant cat: 0 is none, 1 is loud. It goes on until it is told otherwise. */
   purr(level: number, at?: THREE.Vector3): void {
     if (!this.ctx) return;
@@ -487,8 +495,9 @@ export class Sfx {
       const toneG = ctx.createGain(); toneG.gain.value = 0.55;
       air.connect(beat); tone.connect(toneG).connect(beat);
       beat.connect(dark).connect(breath).connect(gain).connect(this.sfxBus);
-      for (const n of [air, tone, flutter, lungs]) n.start();
-      this.purring = { gain, now: 0 };
+      const sources: AudioScheduledSourceNode[] = [air, tone, flutter, lungs];
+      for (const n of sources) n.start();
+      this.purring = { gain, sources, now: 0 };
     }
     if (Math.abs(loud - this.purring.now) < 0.008 && (loud > 0 || this.purring.now === 0)) return;
     this.purring.now = loud;
@@ -814,14 +823,55 @@ export class Sfx {
     list.push(voice);
     let stopped = false;
     return () => {
-      if (stopped) return;
+      if (stopped || this.disposed || this.ctx !== ctx) return;
       stopped = true;
       const n = ctx.currentTime;
       g.gain.cancelScheduledValues(n);
       g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), n);
       g.gain.exponentialRampToValueAtTime(0.0001, n + 0.12);
-      src.stop(n + 0.15);
+      try { src.stop(n + 0.15); } catch { /* already stopped */ }
     };
+  }
+
+  /** Stops all active voices, disconnects buses, cancels fetches, and closes the AudioContext. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.fetchAbort.abort();
+    for (const list of this.voices.values()) {
+      for (const v of list) {
+        v.src.onended = null;
+        try { v.src.stop(); } catch { /* already stopped */ }
+        try { v.src.disconnect(); } catch { /* ignore */ }
+        try { v.gain.disconnect(); } catch { /* ignore */ }
+      }
+    }
+    this.voices.clear();
+    if (this.purring) {
+      for (const s of this.purring.sources) {
+        try { s.stop(); } catch { /* already stopped */ }
+        try { s.disconnect(); } catch { /* ignore */ }
+      }
+      try { this.purring.gain.disconnect(); } catch { /* ignore */ }
+      this.purring = null;
+    }
+    const ctx = this.ctx;
+    this.ctx = null;
+    this.loopsStarted = false;
+    this.buffers.clear();
+    this.raw.clear();
+    this.lastAt.clear();
+    this.lastVariant.clear();
+    this.listener = null;
+    if (ctx) {
+      for (const node of [this.sfxBus, this.musicBus, this.ambienceBus, this.master, this.comp]) {
+        try { node?.disconnect(); } catch { /* ignore */ }
+      }
+      this.comp = null;
+      if (ctx.state !== 'closed') {
+        try { void ctx.close()?.catch(() => {}); } catch { /* ignore */ }
+      }
+    }
   }
 
   // ---- Synthesis fallback (used until or unless samples load) ---------------
@@ -944,12 +994,16 @@ export class Sfx {
       if (k >= 0) list.splice(k, 1);
     };
     list.push(voice);
+    const ctx = this.ctx;
+    let stopped = false;
     return () => {
-      const n = this.ctx!.currentTime;
+      if (stopped || this.disposed || this.ctx !== ctx) return;
+      stopped = true;
+      const n = ctx.currentTime;
       g.gain.cancelScheduledValues(n);
       g.gain.setValueAtTime(g.gain.value, n);
       g.gain.exponentialRampToValueAtTime(0.0001, n + 0.08);
-      src.stop(n + 0.1);
+      try { src.stop(n + 0.1); } catch { /* already stopped */ }
     };
   }
 }

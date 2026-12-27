@@ -3,7 +3,7 @@ import { Physics, RAPIER } from './physics.ts';
 import { buildTerrain, commitGrass, heightAt, STREAM_HALF_WIDTH, streamInfo } from './world/terrain.ts';
 import { Ground } from './world/ground.ts';
 import { setupSky, type PlanetId, type SkyMood } from './world/sky.ts';
-import { loadKits, loadTrimAtlas } from './world/kit.ts';
+import { loadKits, loadTrimAtlas, type Kit } from './world/kit.ts';
 import { buildTown } from './world/town.ts';
 import { createFieldUniforms, createMeadow } from './world/grass.ts';
 import { loadNature, natureTime } from './world/nature.ts';
@@ -44,6 +44,7 @@ import { applyValleyBounce, createValleyBounceController, patchValleyMaterial } 
 import { buildValleyBounceScene, resolveValleyBounceTheme } from './render/valley-bounce-scene.ts';
 import { AutoInstancer } from './render/auto-instance.ts';
 import { createBounceWorker } from './render/bounce-worker.ts';
+import { createGameLifecycle } from './lifecycle.ts';
 
 declare global {
   interface Window {
@@ -76,6 +77,7 @@ async function main(): Promise<void> {
   };
 
   const canvas = $<HTMLCanvasElement>('game');
+  const fingers = touchFirst();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   const MAX_DPR = Math.min(devicePixelRatio, 1.25);
   renderer.setPixelRatio(MAX_DPR);
@@ -92,11 +94,38 @@ async function main(): Promise<void> {
   scene.add(camera);
 
   const downloadsDone = shareDownloads();
+  let lastFrameMs = performance.now();
+  let runFrame: (() => void) | null = null;
+  let activeTouch: TouchControls | null = null;
+  let activeTracker: HandTracker | null = null;
+  let startingCamera: AbortController | null = null;
+  let loadedKit: Kit | null = null;
+  const teardownAbort = new AbortController();
+  const lifecycle = createGameLifecycle({
+    onFrame: () => runFrame?.(),
+    onResetClock: () => { lastFrameMs = performance.now(); },
+    onHide: () => { activeTouch?.reset(); },
+    onContextLost: () => { activeTouch?.reset(); },
+    targets: {
+      scene,
+      renderer,
+      extraRoots: () => loadedKit?.values(),
+      onCleanup: () => {
+        teardownAbort.abort();
+        startingCamera?.abort();
+        startingCamera = null;
+        activeTracker?.stop();
+        downloadsDone();
+        delete (window as unknown as Record<string, unknown>)['__wizard'];
+      },
+    },
+    env: { canvas },
+  });
   // Everything big downloads side by side from the start; the world is built once it is all here. Each part's
   // share of the bar is about its share of the bytes.
   const CHARACTER_BYTES = 2_998_420;
   const loaded = { kits: 0, nature: 0, character: 0 };
-  const showLoaded = (): void => progress(0.04 + 0.46 * (loaded.kits * 0.4 + loaded.nature * 0.35 + loaded.character * 0.25));
+  const showLoaded = (): void => { if (!lifecycle.disposed) progress(0.04 + 0.46 * (loaded.kits * 0.4 + loaded.nature * 0.35 + loaded.character * 0.25)); };
   const kitsReady = loadTrimAtlas(renderer).then(() => loadKits({
     forest: 'assets/props/forest.glb',
     buildings: 'assets/props/gothic_buildings.glb',
@@ -116,21 +145,30 @@ async function main(): Promise<void> {
   for (const p of [kitsReady, natureReady, characterReady]) p.catch(() => {});
 
   const physics = new Physics();
+  lifecycle.targets.physics = physics;
   await physics.init();
+  if (lifecycle.disposed) return;
   await step(0, 'Warming a patch of sun');
+  if (lifecycle.disposed) return;
 
   const terrain = buildTerrain();
   scene.add(terrain.mesh);
-  const lighting = setupSky(scene, renderer);
+  const lighting = setupSky(scene, renderer, fingers);
+  lifecycle.targets.sky = lighting;
   progress(0, 'Gathering stones and catnip');
 
   const kit = await kitsReady;
+  loadedKit = kit;
+  if (lifecycle.disposed) return;
   const nature = await natureReady;
+  if (lifecycle.disposed) return;
   await step(0.52, 'Carving scratching posts');
+  if (lifecycle.disposed) return;
 
   const town = buildTown(kit, terrain, physics);
   scene.add(town.group);
   await step(0.56, 'Planting the forest');
+  if (lifecycle.disposed) return;
   scene.add(scatterNature(nature, terrain, physics, town));
   commitGrass(terrain);
   // After the layout has cleared grass, so the ground remembers the post-layout grass baseline.
@@ -151,9 +189,13 @@ async function main(): Promise<void> {
   scene.add(monuments.group);
 
   await step(0.6);
-  const post = createPost(renderer, scene, camera);
+  if (lifecycle.disposed) return;
+  const post = createPost(renderer, scene, camera, fingers);
+  lifecycle.targets.post = post;
   const fx = new Effects(scene, post, field);
+  lifecycle.targets.effects = fx;
   const sfx = new Sfx();
+  lifecycle.targets.audio = sfx;
   const chunks = new Chunks(physics, fx, sfx);
   for (const b of town.buildings) for (const p of b.parts) patchValleyMaterial(p.material);
   chunks.addBuildings(town.buildings);
@@ -167,11 +209,14 @@ async function main(): Promise<void> {
   scene.add(props.group);
 
   await step(0.64, 'Waking the cats');
+  if (lifecycle.disposed) return;
   const player = new Player(physics);
   await player.load(characterReady);
+  if (lifecycle.disposed) return;
   player.onBump = (pos, dir) => props.bumpNear(pos, dir, 1.75);
   scene.add(player.root);
   await step(0.68, 'Winding up the wizard');
+  if (lifecycle.disposed) return;
 
   const spells = new Spells(scene, physics, props, chunks, fx, sfx, kit, () => player.collider);
   spells.onCrater = (x, z, r, depth) => ground.addCrater(x, z, r, depth);
@@ -221,14 +266,15 @@ async function main(): Promise<void> {
     syncBounceScene();
   };
   const warpToNextPlanet = (swallowed = 4, fromStargate = false): void => {
-    if (warping) return;
+    if (warping || lifecycle.disposed) return;
     warping = true;
     const next = PLANET_ORDER[(PLANET_ORDER.indexOf(lighting.planet) + 1) % PLANET_ORDER.length]!;
     sfx.planetWarp();
     fx.setWarp(1);
     fx.punch(1.1, 1.4, 0.24, 0.42, 0xd8a8ff);
     fx.fogBurst(0.02, 0x48208a, 0.72);
-    setTimeout(() => {
+    lifecycle.setTimeout(() => {
+      if (lifecycle.disposed) return;
       applyPlanet(next, true);
       if (fromStargate) {
         // Emerge cleanly in the open clearing facing the transformed valley (unobstructed panoramic reveal!).
@@ -242,7 +288,8 @@ async function main(): Promise<void> {
       player.launch(fwd.clone().multiplyScalar(6.5).add(new THREE.Vector3(0, 7.5, 0)), 2.8);
       hud.banner(PLANET_META[next].banner, PLANET_META[next].colour);
     }, 360);
-    setTimeout(() => {
+    lifecycle.setTimeout(() => {
+      if (lifecycle.disposed) return;
       fx.setWarp(0);
       warping = false;
     }, 580);
@@ -250,6 +297,7 @@ async function main(): Promise<void> {
   spells.onBlackHoleWarp = (_pos, swallowed) => warpToNextPlanet(swallowed);
   const input = new Input(canvas);
   const tracker = new HandTracker();
+  activeTracker = tracker;
   const gestures = new GestureRecognizer();
   const overlay = new CamOverlay($<HTMLCanvasElement>('cam'), $('cam-label'), tracker.video);
   const magicHand = new MagicHand(camera);
@@ -286,6 +334,7 @@ async function main(): Promise<void> {
     });
   let lastBounceKey = bounceKey();
   const bounce = createValleyBounceController(buildCurrentBounceScene(), { createWorker: createBounceWorker });
+  lifecycle.targets.bounce = bounce;
   const syncBounceScene = (): void => {
     const key = bounceKey();
     if (key === lastBounceKey) return;
@@ -293,27 +342,37 @@ async function main(): Promise<void> {
     void bounce.rebake(buildCurrentBounceScene());
   };
   creatures.onCrystalsChanged = () => syncBounceScene();
-  addEventListener('beforeunload', () => bounce.dispose());
 
   // Warm the shaders so the first spell, and the first break of each material, does not hitch.
   // The scene is drawn into the composer's picture, which needs other programs than drawing to the screen does.
   const compile = async (): Promise<void> => {
+    if (lifecycle.disposed) return;
     renderer.setRenderTarget(post.composer.readBuffer);
     const linked = renderer.compileAsync(scene, camera);
     renderer.setRenderTarget(null);
-    await Promise.race([linked, new Promise((r) => setTimeout(r, 20_000))]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      linked,
+      new Promise<void>((r) => { timer = lifecycle.setTimeout(r, 20_000); }),
+    ]);
+    lifecycle.clearTimeout(timer);
   };
   await step(0.72);
+  if (lifecycle.disposed) return;
   await compile();
+  if (lifecycle.disposed) return;
   await step(0.82);
+  if (lifecycle.disposed) return;
   {
     const mats = new Set<THREE.Material>();
     const collect = (o: THREE.Object3D): void => o.traverse((m) => { if (m instanceof THREE.Mesh) for (const x of [m.material].flat()) mats.add(x); });
     for (const o of kit.values()) collect(o);
     if (town.windmillRotor) collect(town.windmillRotor);
     await chunks.prewarm(compile, scene, camera, mats, () => post.composer.render(0), [...fx.warmMaterials(), ...spells.warmMaterials()]);
+    if (lifecycle.disposed) return;
   }
   await step(0.94);
+  if (lifecycle.disposed) return;
   // One frame with the shadow map drawn while the instanced parts' originals still draw themselves too, so their
   // own shadow programs exist before play (a part leaves its batch if the game ever swaps its material).
   // The meteor rock is drawn as it is, with a shadow; its shadow program used to get compiled in the title
@@ -334,8 +393,8 @@ async function main(): Promise<void> {
   downloadsDone();
   progress(1, 'Ready to pounce');
   const loading = $('loading');
-  setTimeout(() => { loading.style.opacity = '0'; }, 220);
-  setTimeout(() => loading.remove(), 1050);
+  lifecycle.setTimeout(() => { loading.style.opacity = '0'; }, 220);
+  lifecycle.setTimeout(() => loading.remove(), 1050);
 
   // ---- menu ----------------------------------------------------------------
   const menu = $('menu'), hudEl = $('hud'), camWrap = $('cam-wrap');
@@ -343,11 +402,9 @@ async function main(): Promise<void> {
   const restore = $<HTMLButtonElement>('restore'), restoreWords = new Words(restore);
   const status = $('menu-status'), statusWords = new Words(status.querySelector('p')!, status);
   const hintSky = new Words($('hint-sky')), hintSound = new Words($('hint-sound'));
-  const fingers = touchFirst();
   const withoutHand = fingers ? 'play by touch' : 'play with mouse and keys';
   let playing = false;
   let handMode = false;
-  let startingCamera: AbortController | null = null;
   // Camera inset size: H cycles small, medium, large, hidden (remembered).
   const CAM_SIZES = ['s', 'm', 'l', 'off'] as const;
   type CamSize = typeof CAM_SIZES[number];
@@ -400,8 +457,8 @@ async function main(): Promise<void> {
       try { document.exitPointerLock(); } catch { /* ignore */ }
     }
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) touch.reset(); });
   const begin = async (withHand: boolean): Promise<void> => {
+    if (lifecycle.disposed) return;
     sfx.unlock();
     sfx.chime();
     if (withHand && !tracker.running) {
@@ -410,10 +467,13 @@ async function main(): Promise<void> {
       playHand.ariaBusy = 'true';
       try {
         await tracker.start(attempt.signal, say);
-        if (attempt.signal.aborted) return;
+        if (attempt.signal.aborted || lifecycle.disposed) {
+          tracker.stop();
+          return;
+        }
         if (!player.firstPerson) player.toggleView();
       } catch (e) {
-        if (!attempt.signal.aborted) { console.warn('Hand tracking did not start:', e); say(startProblem(e, withoutHand)); }
+        if (!attempt.signal.aborted && !lifecycle.disposed) { console.warn('Hand tracking did not start:', e); say(startProblem(e, withoutHand)); }
         return;
       } finally {
         if (startingCamera === attempt || !startingCamera) { startingCamera = null; playHand.ariaBusy = null; }
@@ -464,12 +524,12 @@ async function main(): Promise<void> {
     sfx.chime(1.25);
     fx.punch(0.22, 0.35, 0.12, 0.08, 0xb8eeff);
   };
-  let restoredTimer = 0;
+  let restoredTimer: ReturnType<typeof setTimeout> | undefined;
   restore.addEventListener('click', () => {
     restoreValley();
     restoreWords.set('Valley restored');
-    clearTimeout(restoredTimer);
-    restoredTimer = window.setTimeout(() => restoreWords.set('Restore valley'), 1600);
+    lifecycle.clearTimeout(restoredTimer);
+    restoredTimer = lifecycle.setTimeout(() => restoreWords.set('Restore valley'), 1600);
   });
   const controlsFold = $('controls-fold');
   const toggleControls = $('toggle-controls');
@@ -488,10 +548,10 @@ async function main(): Promise<void> {
   document.addEventListener('pointerlockchange', () => {
     // In hand tracking mode, losing pointer lock (e.g. OS popup) keeps hand casting active; Esc opens menu.
     if (!document.pointerLockElement && playing && !handMode && !input.touch) pause();
-  });
+  }, { signal: teardownAbort.signal });
   addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && playing && !document.pointerLockElement) pause();
-  });
+  }, { signal: teardownAbort.signal });
   canvas.addEventListener('click', () => { if (playing && !input.locked && !input.touch) input.lock(); });
   // A laptop with a touchscreen switches over the first time a finger plays.
   const touch = new TouchControls(input, canvas, $('stick'), hudEl, () => {
@@ -500,6 +560,7 @@ async function main(): Promise<void> {
     hudEl.classList.add('touch');
     coach.start('touch');
   });
+  activeTouch = touch;
   $('touch-menu').addEventListener('click', pause);
   menu.classList.toggle('touch', fingers);
   hudEl.classList.toggle('fingers', fingers); // no keys: a Menu button instead, casting by hand too
@@ -575,14 +636,15 @@ async function main(): Promise<void> {
   };
 
   addEventListener('resize', () => {
+    if (lifecycle.disposed) return;
     renderer.setSize(innerWidth, innerHeight);
     post.resize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
-  });
+  }, { signal: teardownAbort.signal });
 
   // ---- loop ------------------------------------------------------------------
-  let lastFrameMs = performance.now();
+  lastFrameMs = performance.now();
   const sparkle = new THREE.Color(1, 1.8, 3.2);
   const moteCol = new THREE.Color(1.4, 1.3, 0.7);
   const fireflyCol = new THREE.Color(2.4, 4.8, 1.4);
@@ -1118,9 +1180,9 @@ async function main(): Promise<void> {
     post.composer.render(dt);
     input.endFrame();
     lastJs = (performance.now() - tMs) / 1000;
-    requestAnimationFrame(frame);
   };
-  requestAnimationFrame(frame);
+  runFrame = frame;
+  lifecycle.start();
 }
 
 main().catch((e: unknown) => {

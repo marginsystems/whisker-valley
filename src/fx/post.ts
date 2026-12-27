@@ -176,32 +176,64 @@ export interface Post {
   bloom: UnrealBloomPass;
   afterimage: AfterimagePass;
   resize(w: number, h: number): void;
+  dispose(): void;
 }
 
-export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): Post {
+export function bloomResolution(w: number, h: number, mobile: boolean): THREE.Vector2 {
+  if (!mobile) return new THREE.Vector2(w, h);
+  return new THREE.Vector2(
+    Math.max(2, Math.round(w * 0.5)),
+    Math.max(2, Math.round(h * 0.5)),
+  );
+}
+
+export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, mobile = false): Post {
   const size = renderer.getSize(new THREE.Vector2());
   const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType });
   const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
   // Selective cinematic bloom: crisp halos on blazing spells & rune cores without blowing white/pastel geometry out!
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.34, 0.58, 0.92);
+  const bloom = new UnrealBloomPass(bloomResolution(size.x, size.y, mobile), 0.34, 0.58, 0.92);
   composer.addPass(bloom);
+  const applyBloomSize = (w: number, h: number): void => {
+    const dpr = renderer.getPixelRatio();
+    const res = bloomResolution(w * dpr, h * dpr, mobile);
+    bloom.resolution.copy(res);
+    bloom.setSize(res.x, res.y);
+  };
+  applyBloomSize(size.x, size.y);
   const afterimage = new AfterimagePass(0.14);
   afterimage.enabled = false;
   composer.addPass(afterimage);
   const impact = new ShaderPass(ImpactShader);
   impact.uniforms['uPixel']!.value.set(1 / size.x, 1 / size.y);
   composer.addPass(impact);
-  composer.addPass(new OutputPass());
+  const output = new OutputPass();
+  composer.addPass(output);
+  let disposed = false;
   return {
     composer,
     impact,
     bloom,
     afterimage,
     resize(w, h) {
+      if (disposed) return;
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(w, h);
+      applyBloomSize(w, h);
       impact.uniforms['uPixel']!.value.set(1 / w, 1 / h);
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      renderPass.dispose();
+      bloom.materialHighPassFilter.dispose();
+      bloom.dispose();
+      afterimage.dispose();
+      impact.dispose();
+      output.dispose();
+      composer.dispose();
     },
   };
 }

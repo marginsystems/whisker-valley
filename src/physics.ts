@@ -24,9 +24,11 @@ export class Physics {
   private accumulator = 0;
   private byCollider = new Map<number, Body>();
   private tmpQ = new THREE.Quaternion();
+  private disposed = false;
 
   async init(): Promise<void> {
     await RAPIER.init();
+    if (this.disposed) return;
     this.world = new RAPIER.World({ x: 0, y: -16, z: 0 });
     // Rapier's default (this was 6): fewer solver passes per step while hundreds of pieces are in contact.
     this.world.integrationParameters.numSolverIterations = 4;
@@ -57,9 +59,9 @@ export class Physics {
   }
 
   remove(b: Body): void {
-    if (!this.bodies.delete(b)) return;
+    if (this.disposed || !this.bodies.delete(b)) return;
     for (let i = 0; i < b.body.numColliders(); i++) this.byCollider.delete(b.body.collider(i).handle);
-    this.world.removeRigidBody(b.body);
+    this.world?.removeRigidBody(b.body);
   }
 
   bodyOfCollider(handle: number): Body | undefined {
@@ -68,6 +70,7 @@ export class Physics {
 
   /** Advance by dt seconds of game time (already scaled by hitstop/slow-mo; capped at 2 substeps to prevent CPU spiral). */
   step(dt: number, beforeStep: (h: number) => void): void {
+    if (this.disposed || !this.world) return;
     // At most MAX_SUBSTEPS fixed steps per frame. A slow frame (a big blast) would otherwise
     // queue more steps for the next frame, which makes that frame slower still: below
     // 60 / MAX_SUBSTEPS fps the world runs briefly in slow motion instead of spiralling.
@@ -100,5 +103,17 @@ export class Physics {
       b.object.quaternion.copy(b.prevRot).slerp(q, alpha);
       b.object.userData['synced'] = still;
     }
+  }
+
+  /** Clears body maps and frees the underlying Rapier WASM world. Idempotent. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.bodies.clear();
+    this.byCollider.clear();
+    this.accumulator = 0;
+    const world = this.world;
+    (this as { world?: RAPIER.World }).world = undefined;
+    world?.free();
   }
 }
