@@ -18,6 +18,7 @@
 html, body {
   margin: 0;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: #0f0f10;
   color: var(--ink);
@@ -28,6 +29,7 @@ html, body {
   inset: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   display: block;
 }
 
@@ -39,7 +41,11 @@ html, body {
 
 #hud {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
   pointer-events: none;
   transition: opacity var(--spring-dur) var(--spring-soft);
 }
@@ -445,11 +451,18 @@ html, body {
 /* On a small screen the menu is one column that scrolls when it has to; it always starts with the play buttons in view. */
 #menu {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden auto;
   padding: clamp(14px, 5vmin, 56px);
+  padding-right: max(clamp(14px, 5vmin, 56px), calc(14px + env(safe-area-inset-right, 0px)));
+  padding-bottom: max(clamp(14px, 5vmin, 56px), calc(14px + env(safe-area-inset-bottom, 0px)));
+  padding-left: max(clamp(14px, 5vmin, 56px), calc(14px + env(safe-area-inset-left, 0px)));
   scrollbar-width: none;
   transition: opacity var(--spring-dur) var(--spring-soft);
 }
@@ -472,7 +485,7 @@ html, body {
   transition: opacity var(--spring-dur) var(--spring-soft);
 }
 @media (max-width: 640px), (max-height: 759px) {
-  #menu { padding-top: 50px; } /* A menu that fills the screen starts below the button the arcade keeps in this corner. */
+  #menu { padding-top: calc(50px + env(safe-area-inset-top, 0px)); } /* A menu that fills the screen starts below the button the arcade keeps in this corner. */
   #menu:has(.title-fold.open) .title-scrim::after { opacity: 1; }
 }
 #menu .title-stage {
@@ -738,7 +751,11 @@ kbd {
 /* ---- Loading screen ---- */
 #loading {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
   z-index: 30;
   display: grid;
   place-content: center;
@@ -865,11 +882,12 @@ kbd {
 .spell.jump { display: none; color: var(--ink); }
 #touch-menu { display: none; }
 #hud.fingers:not(.hand) .spell .key { display: none; }
+#hud.touch, #hud.touch #spellbar { touch-action: none; }
 #hud.touch #spellbar {
   top: auto;
   left: auto;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   display: grid;
   grid-template-columns: repeat(4, 52px);
   gap: 8px;
@@ -888,11 +906,11 @@ kbd {
 #hud.touch .spell.held { transform: scale(0.92); }
 #hud.touch .spell svg { width: 25px; height: 25px; }
 #hud.touch .spell .key, #hud.touch .spell .name, #hud.touch #hints { display: none; }
-#hud.touch #planet-pill { top: 59px; left: 12px; }
-#hud.touch #combo { top: 8px; right: max(12px, env(safe-area-inset-right)); } /* above the Menu button at every width */
-#hud.touch #coach { bottom: 148px; }
+#hud.touch #planet-pill { top: calc(59px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); }
+#hud.touch #combo { top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); } /* above the Menu button at every width */
+#hud.touch #coach { bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
 /* The big line goes over the tip. By hand it also keeps clear of the webcam. */
-#hud:is(.touch, .hand) #cast-name { bottom: 212px; }
+#hud:is(.touch, .hand) #cast-name { bottom: calc(212px + env(safe-area-inset-bottom, 0px)); }
 @media (min-width: 641px) {
   #hud.hand #cast-name { left: 44%; }
 }
@@ -902,8 +920,8 @@ kbd {
 #hud.touch #stick { right: auto; bottom: auto; margin: -56px 0 0 -56px; }
 #hud:is(.touch, .fingers) #touch-menu {
   position: absolute;
-  top: 56px;
-  right: max(12px, env(safe-area-inset-right));
+  top: calc(56px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
   display: block;
   height: 32px;
   padding: 0 12px;
@@ -924,8 +942,8 @@ kbd {
 #touch-menu:focus-visible { background-color: rgba(66, 66, 70, 0.8); }
 #hud #touch-menu:active { transform: scale(0.94); }
 /* Casting by hand on a phone keeps the spells on top: the button goes in the corner over them, the score beside it. */
-#hud.fingers.hand #touch-menu { top: 8px; }
-#hud.fingers.hand #combo { top: 8px; right: calc(max(12px, env(safe-area-inset-right)) + 66px); }
+#hud.fingers.hand #touch-menu { top: calc(8px + env(safe-area-inset-top, 0px)); }
+#hud.fingers.hand #combo { top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px) + 66px); }
 #hud.fingers.hand #combo .new { top: calc(100% + 5px); right: 2px; }
 #hud.hidden .spell, #hud.hidden #touch-menu { pointer-events: none; }
 body:has(#hud.touch) #game { touch-action: none; }
@@ -933,10 +951,10 @@ body:has(#hud.touch) #game { touch-action: none; }
 #menu.touch .howto { padding-bottom: 10px; }
 /* Short boxes, such as a phone on its side: the tip moves up, clear of both thumbs. */
 @media (max-height: 420px) {
-  #hud.touch #coach { top: 52px; bottom: auto; }
-  #hud.touch #spellbar { bottom: 10px; }
-  #hud.touch #boss-bar { top: 6px; padding: 5px 14px 7px; gap: 4px; } /* in the free strip on top, not over the cat */
-  #hud.touch #cast-name { bottom: 130px; }
+  #hud.touch #coach { top: calc(52px + env(safe-area-inset-top, 0px)); bottom: auto; }
+  #hud.touch #spellbar { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  #hud.touch #boss-bar { top: calc(6px + env(safe-area-inset-top, 0px)); padding: 5px 14px 7px; gap: 4px; } /* in the free strip on top, not over the cat */
+  #hud.touch #cast-name { bottom: calc(130px + env(safe-area-inset-bottom, 0px)); }
 }
 /* The world label is in the same row as that tip: beside it where both fit, else it makes way. */
 @media (max-height: 420px) and (min-width: 760px) {

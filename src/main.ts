@@ -20,7 +20,7 @@ import { Landmarks, FEW } from './landmarks.ts';
 import { boundsOf, coolCuts } from './slice.ts';
 import { shareDownloads } from './downloads.ts';
 import { drawn } from './drawn.ts';
-import { Player } from './player.ts';
+import { Player, fitPortraitFov } from './player.ts';
 import { Input } from './input.ts';
 import { TouchControls, touchFirst } from './touch.ts';
 import { Spells } from './spells.ts';
@@ -89,8 +89,10 @@ async function main(): Promise<void> {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
 
+  const BASE_CAMERA_FOV = 70;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 1500);
+  const initialAspect = innerHeight > 0 ? innerWidth / innerHeight : 1;
+  const camera = new THREE.PerspectiveCamera(fitPortraitFov(BASE_CAMERA_FOV, initialAspect), initialAspect, 0.05, 1500);
   scene.add(camera);
 
   const downloadsDone = shareDownloads();
@@ -639,7 +641,9 @@ async function main(): Promise<void> {
     if (lifecycle.disposed) return;
     renderer.setSize(innerWidth, innerHeight);
     post.resize(innerWidth, innerHeight);
-    camera.aspect = innerWidth / innerHeight;
+    const aspect = innerHeight > 0 ? innerWidth / innerHeight : 1;
+    camera.aspect = aspect;
+    camera.fov = fitPortraitFov(BASE_CAMERA_FOV, aspect);
     camera.updateProjectionMatrix();
   }, { signal: teardownAbort.signal });
 
@@ -1095,7 +1099,7 @@ async function main(): Promise<void> {
 
     field.uTime.value += gdt;
     field.uCenter.value.set(camera.position.x, camera.position.z);
-    field.uPlayer.value.copy(player.feet());
+    player.feetInto(field.uPlayer.value);
 
     const st = gestures.state;
     const charge = Math.max(zenithCharge, Math.min(1, st.speed / 8 + Math.max(0, st.growth) / 3));
