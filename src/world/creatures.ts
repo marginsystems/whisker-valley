@@ -85,6 +85,10 @@ interface Chicken {
   cluckCooldown: number;
 }
 
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+
 /**
  * Everything alive in the valley, and the toys that grow there:
  *  - The cats of the meadow (src/world/meadow-cats.ts), one of them golden.
@@ -114,12 +118,23 @@ export class ValleyCreatures {
   readonly giant: GiantCat;
   private time = 0;
   private ambientTimer = 4.5;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  private disposed = false;
 
-  constructor(private fx: Effects, private sfx: Sfx) {
+  private fx: Effects;
+  private sfx: Sfx;
+
+  constructor(fx: Effects, sfx: Sfx) {
+    this.fx = fx;
+    this.sfx = sfx;
     this.group.name = 'creatures';
     this.group.add(this.meadowGroup, this.marsGroup, this.aetherGroup);
     this.marsGroup.visible = false;
     this.aetherGroup.visible = false;
+    for (const g of [this.group, this.meadowGroup, this.marsGroup, this.aetherGroup]) {
+      g.updateMatrix();
+      g.matrixAutoUpdate = false;
+    }
     const rand = mulberry32(2026);
     const say = (banner: string, colour: string): void => this.onEvent?.({ banner, colour });
     this.meadowCats = new MeadowCats(fx, sfx, say, rand);
@@ -173,27 +188,23 @@ export class ValleyCreatures {
 
   /** Fast ray check so the crosshair subtly reacts when aiming at the giant cat, a crystal, or a creature. */
   aimQuery(origin: THREE.Vector3, dir: THREE.Vector3, maxDist = 48): CreatureAimKind {
+    const hitSphere = (p: THREE.Vector3, yOff: number, radius: number): boolean => {
+      _v1.set(p.x, p.y + yOff, p.z);
+      const t = _v2.subVectors(_v1, origin).dot(dir);
+      if (t <= 1 || t >= maxDist) return false;
+      _v3.copy(origin).addScaledVector(dir, t);
+      return _v1.distanceToSquared(_v3) < radius * radius;
+    };
     const g = this.giant;
-    if (g.state !== 'beaten') {
-      const gp = g.pos.clone().add(new THREE.Vector3(0, REMIX.giantCat.size * (g.asleep ? 0.32 : 0.6), 0));
-      const t = gp.clone().sub(origin).dot(dir);
-      if (t > 1 && t < maxDist && gp.distanceTo(origin.clone().addScaledVector(dir, t)) < REMIX.giantCat.size * 0.55) return 'boss';
-    }
+    if (g.state !== 'beaten' && hitSphere(g.pos, REMIX.giantCat.size * (g.asleep ? 0.32 : 0.6), REMIX.giantCat.size * 0.55)) return 'boss';
     for (const cr of this.crystals) {
-      if (!cr.alive) continue;
-      const cp = cr.pos.clone().add(new THREE.Vector3(0, 1.3, 0));
-      const t = cp.clone().sub(origin).dot(dir);
-      if (t > 1 && t < maxDist && cp.distanceTo(origin.clone().addScaledVector(dir, t)) < 1.05) return 'crystal';
+      if (cr.alive && hitSphere(cr.pos, 1.3, 1.05)) return 'crystal';
     }
     for (const s of this.cats) {
-      const sp = s.pos.clone().add(new THREE.Vector3(0, 0.6, 0));
-      const t = sp.clone().sub(origin).dot(dir);
-      if (t > 1 && t < maxDist && sp.distanceTo(origin.clone().addScaledVector(dir, t)) < 0.85) return 'creature';
+      if (hitSphere(s.pos, 0.6, 0.85)) return 'creature';
     }
     for (const c of this.chickens) {
-      const cp = c.pos.clone().add(new THREE.Vector3(0, 0.4, 0));
-      const t = cp.clone().sub(origin).dot(dir);
-      if (t > 1 && t < maxDist && cp.distanceTo(origin.clone().addScaledVector(dir, t)) < 0.55) return 'creature';
+      if (hitSphere(c.pos, 0.4, 0.55)) return 'creature';
     }
     return null;
   }
@@ -244,7 +255,12 @@ export class ValleyCreatures {
       }
       const mergedSpots = mergeGeometries(spotGeos);
       for (const sg of spotGeos) sg.dispose();
-      cap.add(new THREE.Mesh(mergedSpots, spotMat));
+      const spotsMesh = new THREE.Mesh(mergedSpots, spotMat);
+      cap.add(spotsMesh);
+      for (const child of [dome, gills, spotsMesh]) {
+        child.updateMatrix();
+        child.matrixAutoUpdate = false;
+      }
       root.add(cap);
 
       // Merge the 6 tiny fairy-ring mushroom stems & caps into 2 draw calls total!
@@ -263,10 +279,19 @@ export class ValleyCreatures {
         mc.translate(mx, my + 0.22, mz);
         miniCaps.push(mc);
       }
-      root.add(new THREE.Mesh(mergeGeometries(miniStems), stemMat), new THREE.Mesh(mergeGeometries(miniCaps), ringCapMat));
+      const miniStemsMesh = new THREE.Mesh(mergeGeometries(miniStems), stemMat);
+      const miniCapsMesh = new THREE.Mesh(mergeGeometries(miniCaps), ringCapMat);
+      root.add(miniStemsMesh, miniCapsMesh);
       for (const g of miniStems) g.dispose();
       for (const g of miniCaps) g.dispose();
 
+      root.updateMatrix();
+      root.updateMatrixWorld(true);
+      root.matrixAutoUpdate = false;
+      for (const s of [stem, miniStemsMesh, miniCapsMesh]) {
+        s.matrixAutoUpdate = false;
+        s.matrixWorldAutoUpdate = false;
+      }
       this.group.add(root);
       this.toadstools.push({ root, cap, pos: new THREE.Vector3(x, y, z), bounceAnim: 0, cooldown: 0 });
     }
@@ -416,6 +441,11 @@ export class ValleyCreatures {
       halo.position.y = 1.52;
       root.add(halo);
 
+      root.updateMatrix();
+      root.updateMatrixWorld(true);
+      root.matrixAutoUpdate = false;
+      pedestal.matrixAutoUpdate = false;
+      pedestal.matrixWorldAutoUpdate = false;
       this.group.add(root);
       this.crystals.push({
         root, gem, halo,
@@ -490,6 +520,8 @@ export class ValleyCreatures {
 
   /** Everybody back home. `atOnce` when nobody can see it, behind the flash of a new world. */
   reset(atOnce = false): void {
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
     this.meadowCats.reset(atOnce);
     this.giant.reset(atOnce);
     for (const c of this.chickens) {
@@ -629,9 +661,22 @@ export class ValleyCreatures {
     // Chain-detonate any other crystal within 12m after a juicy staggered 140ms beat!
     for (const other of this.crystals) {
       if (other !== cr && other.alive && other.pos.distanceTo(cr.pos) < 12.5) {
-        setTimeout(() => this.detonateCrystal(other, playerPos, true), 140);
+        const id = setTimeout(() => {
+          this.timers.delete(id);
+          if (this.disposed) return;
+          this.detonateCrystal(other, playerPos, true);
+        }, 140);
+        this.timers.add(id);
       }
     }
+  }
+
+  /** Cancels any pending crystal chain-detonation timers on teardown. Idempotent. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
   }
 
   private spawnSpores(at: THREE.Vector3, count: number): void {
@@ -883,7 +928,7 @@ export class ValleyCreatures {
       c.cluckCooldown = Math.max(0, c.cluckCooldown - dt);
       const dPlayer = c.pos.distanceTo(playerPos);
       if (dPlayer < 4.5 && c.state !== 'flutter') {
-        const away = c.pos.clone().sub(playerPos).setY(0).normalize();
+        const away = _v1.subVectors(c.pos, playerPos).setY(0).normalize();
         c.vel.set(away.x * 5.2, 5.2, away.z * 5.2);
         c.state = 'flutter';
         c.timer = 1.8;
@@ -916,8 +961,8 @@ export class ValleyCreatures {
       c.leftWing.rotation.z = damp(c.leftWing.rotation.z, 0.1, 10, dt);
       c.rightWing.rotation.z = damp(c.rightWing.rotation.z, -0.1, 10, dt);
       if (c.state === 'walk') {
-        const toT = c.target.clone().sub(c.pos).setY(0);
-        if (toT.length() < 0.5 || c.timer <= 0) {
+        const toT = _v1.subVectors(c.target, c.pos).setY(0);
+        if (toT.lengthSq() < 0.25 || c.timer <= 0) {
           c.state = 'peck';
           c.timer = 1.5 + Math.random() * 2.5;
         } else {

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const line = { b: { textContent: '' }, span: { textContent: '' }, on: false };
+const line = { b: { textContent: '' }, span: { textContent: '' }, on: false, toggles: 0 };
 const stored = new Map<string, string>();
 Object.assign(globalThis, {
   document: {
     getElementById: () => ({
       querySelector: (tag: 'b' | 'span') => line[tag],
-      classList: { toggle: (_: string, on: boolean) => { line.on = on; }, remove: () => { line.on = false; } },
+      classList: { toggle: (_: string, on: boolean) => { line.toggles++; line.on = on; }, remove: () => { line.on = false; } },
     }),
   },
 });
@@ -110,4 +110,18 @@ test('nothing shows, and no spell is lit, while the game is paused or no hand is
   coach.update(0.05, false);
   assert.equal(says(), '');
   assert.equal(coach.spell, null);
+});
+
+test('steady-state update frames memoize classList.toggle writes without redundant DOM touches', () => {
+  stored.clear();
+  const { coach } = visit();
+  line.toggles = 0;
+  // Wait for first tip to appear, then run 60 steady frames while it stays visible.
+  for (let i = 0; i < 60; i++) coach.update(1 / 60, true);
+  assert.equal(line.on, true);
+  assert.equal(line.toggles, 1, 'should toggle classList only on state transition');
+  // Pausing toggles off once; subsequent paused frames perform zero toggles.
+  for (let i = 0; i < 30; i++) coach.update(1 / 60, false);
+  assert.equal(line.on, false);
+  assert.equal(line.toggles, 2);
 });

@@ -53,7 +53,14 @@ export class GiantCat {
   private time = 0;
   private hearts = 0;
 
-  constructor(private fx: Effects, private sfx: Sfx, private say: (banner: string, colour: string) => void) {
+  private fx: Effects;
+  private sfx: Sfx;
+  private say: (banner: string, colour: string) => void;
+
+  constructor(fx: Effects, sfx: Sfx, say: (banner: string, colour: string) => void) {
+    this.fx = fx;
+    this.sfx = sfx;
+    this.say = say;
     const [x, z] = REMIX.giantCat.spot;
     this.pack = new CatPack(GIANT_CAT, [this.coatOf('meadow')]);
     this.pack.moss(0, REMIX.worlds.meadow.moss);

@@ -100,7 +100,7 @@ export class Effects {
   private bulletScale = 0.38;
   private slowMoTarget = 0;
   private slowMo = 0;
-  private motionBlur = 0.14;
+  private motionBlur = 0;
   private wetLensAmt = 0.22;
   private solarGlowTarget = 0;
   private solarGlow = 0;

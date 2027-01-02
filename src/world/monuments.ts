@@ -156,6 +156,16 @@ function makeStoneGrainTexture(): THREE.CanvasTexture {
 export function buildMonuments(): Monuments {
   const group = new THREE.Group();
   group.name = 'monuments';
+  const freezeWorld = (o: THREE.Object3D): void => {
+    o.updateMatrix();
+    o.updateMatrixWorld(true);
+    o.matrixAutoUpdate = false;
+    o.matrixWorldAutoUpdate = false;
+  };
+  const freezeLocal = (o: THREE.Object3D): void => {
+    o.updateMatrix();
+    o.matrixAutoUpdate = false;
+  };
 
   const grain = makeStoneGrainTexture();
   const rockTex = new THREE.TextureLoader().load('assets/nature/Rocks_Diffuse.webp');
@@ -353,6 +363,9 @@ export function buildMonuments(): Monuments {
       isl.add(wf2);
     }
 
+    for (const child of isl.children) {
+      if (child.name !== 'citadelBeacon') freezeLocal(child);
+    }
     return isl;
   };
 
@@ -396,9 +409,15 @@ export function buildMonuments(): Monuments {
     cap.translate(sx * 23, -2.5, 0);
     pylonGeos.push(cap);
   }
-  astrolabe.add(new THREE.Mesh(mergeGeometries(pylonGeos), aqueductMat));
+  const pylonMesh = new THREE.Mesh(mergeGeometries(pylonGeos), aqueductMat);
+  astrolabe.add(pylonMesh);
   for (const g of pylonGeos) g.dispose();
   astrolabe.add(ringOuter, ringMid, ringInner, astroCore);
+  astrolabe.updateMatrix();
+  astrolabe.updateMatrixWorld(true);
+  astrolabe.matrixAutoUpdate = false;
+  pylonMesh.matrixAutoUpdate = false;
+  pylonMesh.matrixWorldAutoUpdate = false;
   group.add(astrolabe);
 
   // =========================================================================
@@ -446,6 +465,7 @@ export function buildMonuments(): Monuments {
   }
   const aqMesh = new THREE.Mesh(mergeGeometries(aqGeos), aqueductMat);
   aqMesh.receiveShadow = true;
+  freezeWorld(aqMesh);
   group.add(aqMesh);
   for (const g of aqGeos) g.dispose();
 
@@ -457,6 +477,7 @@ export function buildMonuments(): Monuments {
     crystalMat,
   );
   energyBridge.position.set(gapX, gapY, aqZ);
+  freezeWorld(energyBridge);
   group.add(energyBridge);
 
   // =========================================================================
@@ -496,12 +517,16 @@ export function buildMonuments(): Monuments {
     }
   }
   const ropeMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.9 });
-  group.add(new THREE.Mesh(mergeGeometries(ropeGeos), ropeMat));
+  const ropeMesh = new THREE.Mesh(mergeGeometries(ropeGeos), ropeMat);
+  freezeWorld(ropeMesh);
+  group.add(ropeMesh);
   for (const g of ropeGeos) g.dispose();
   flagBuckets.forEach((geos, idx) => {
     if (!geos.length) return;
     const mat = new THREE.MeshStandardMaterial({ color: flagCols[idx]!, roughness: 0.65, side: THREE.DoubleSide });
-    group.add(new THREE.Mesh(mergeGeometries(geos), mat));
+    const flagMesh = new THREE.Mesh(mergeGeometries(geos), mat);
+    freezeWorld(flagMesh);
+    group.add(flagMesh);
     for (const g of geos) g.dispose();
   });
 
@@ -529,6 +554,7 @@ export function buildMonuments(): Monuments {
   });
   const wayMesh = new THREE.Mesh(mergeGeometries(wayStoneGeos), aqueductMat);
   wayMesh.castShadow = wayMesh.receiveShadow = true;
+  freezeWorld(wayMesh);
   group.add(wayMesh);
   for (const g of wayStoneGeos) g.dispose();
 
@@ -559,13 +585,25 @@ export function buildMonuments(): Monuments {
     ch.position.set(Math.cos(a) * 3.82, Math.sin(a) * 3.82, 0);
     ch.rotation.z = a + Math.PI / 4;
     ch.scale.set(0.75, 1.45, 0.55);
+    freezeLocal(ch);
     chevronGroup.add(ch);
   }
 
   // Deep swirling cosmic galaxy vortex disk inside the carved stone Stargate!
   const portalVortex = new THREE.Mesh(new THREE.CircleGeometry(2.95, 48), portalMat);
   stargate.add(gateRing, goldTrimInner, goldTrimOuter, gatePlinth, chevronGroup, portalVortex);
+  stargate.updateMatrix();
+  stargate.updateMatrixWorld(true);
+  stargate.matrixAutoUpdate = false;
+  for (const m of [gateRing, goldTrimInner, goldTrimOuter, gatePlinth, portalVortex]) {
+    m.matrixAutoUpdate = false;
+    m.matrixWorldAutoUpdate = false;
+  }
   group.add(stargate);
+  skyGroup.updateMatrix();
+  skyGroup.matrixAutoUpdate = false;
+  group.updateMatrix();
+  group.matrixAutoUpdate = false;
 
   const citadelBeacon = mainIsland.getObjectByName('citadelBeacon') as THREE.Mesh | undefined;
   let portalProx = 0;

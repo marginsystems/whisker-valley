@@ -191,6 +191,15 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   const size = renderer.getSize(new THREE.Vector2());
   const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType });
   const composer = new EffectComposer(renderer, target);
+  // Only Pass 0 (RenderPass) needs depth; renderTarget1 is solely a fullscreen ping-pong target.
+  composer.renderTarget1.depthBuffer = false;
+  composer.renderTarget2.depthBuffer = true;
+  const origRender = composer.render.bind(composer);
+  composer.render = (deltaTime?: number): void => {
+    composer.readBuffer = composer.renderTarget2;
+    composer.writeBuffer = composer.renderTarget1;
+    origRender(deltaTime);
+  };
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
   // Selective cinematic bloom: crisp halos on blazing spells & rune cores without blowing white/pastel geometry out!
@@ -207,9 +216,13 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   afterimage.enabled = false;
   composer.addPass(afterimage);
   const impact = new ShaderPass(ImpactShader);
+  impact.material.depthTest = false;
+  impact.material.depthWrite = false;
   impact.uniforms['uPixel']!.value.set(1 / size.x, 1 / size.y);
   composer.addPass(impact);
   const output = new OutputPass();
+  output.material.depthTest = false;
+  output.material.depthWrite = false;
   composer.addPass(output);
   let disposed = false;
   return {

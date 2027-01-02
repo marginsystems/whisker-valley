@@ -138,7 +138,8 @@ export class Cat {
 
   private pack: CatPack;
   readonly index: number;
-  constructor(pack: CatPack, index: number, readonly seed: number) { this.pack = pack; this.index = index; }
+  readonly seed: number;
+  constructor(pack: CatPack, index: number, seed: number) { this.pack = pack; this.index = index; this.seed = seed; }
 
   /** The pose to go to, and small changes to it. */
   go(pose: Pose, ...more: Pose[]): void {

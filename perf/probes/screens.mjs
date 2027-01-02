@@ -182,7 +182,7 @@ async function run(page, i) {
     const each = async (fn) => { for (const size of sizes) { await resize(size); await fn(size); } await resize(sizes[0]); };
     await resize(sizes[0]);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: !!screen.touch, maxTouchPoints: 5 });
-    await cdp.send('Network.setBlockedURLs', { urls: fail ? ['*forest.glb*'] : [] });
+    await cdp.send('Network.setBlockedURLs', { urls: fail ? ['*gothic_buildings.glb*'] : [] });
     const shot = async (name, quality = 88, whole = false) => {
       if (shots && !shots.includes(`${job}-${name}`)) return;
       await cdp.eval(`window.__draw(${whole})`);

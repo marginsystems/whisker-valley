@@ -8,6 +8,11 @@ export interface SkyLifecycleTarget extends Disposable {
   rebuildEnvironment(): void;
 }
 
+export interface AudioLifecycleTarget extends Disposable {
+  suspend?(): void;
+  resume?(): void;
+}
+
 export interface RendererLike {
   shadowMap?: { needsUpdate: boolean };
   dispose(): void;
@@ -24,7 +29,7 @@ export interface LifecycleTargets {
   bounce?: Disposable | null;
   post?: Disposable | null;
   sky?: SkyLifecycleTarget | null;
-  audio?: Disposable | null;
+  audio?: AudioLifecycleTarget | null;
   physics?: Disposable | null;
   effects?: Disposable | null;
   onCleanup?: () => void;
@@ -45,6 +50,8 @@ export interface LifecycleOptions {
   onResetClock?: () => void;
   /** Called whenever the page hides or pauses into bfcache. */
   onHide?: () => void;
+  /** Called whenever the page returns from hidden or bfcache pause. */
+  onShow?: () => void;
   /** Called on webglcontextlost after preventing default and cancelling RAF. */
   onContextLost?: () => void;
   /** Called on webglcontextrestored after rebuilding sky env and flagging shadows. */
@@ -192,6 +199,7 @@ export function createGameLifecycle(options: LifecycleOptions): GameLifecycle {
     onFrame,
     onResetClock,
     onHide,
+    onShow,
     onContextLost: onContextLostHook,
     onContextRestored: onContextRestoredHook,
   } = options;
@@ -207,6 +215,7 @@ export function createGameLifecycle(options: LifecycleOptions): GameLifecycle {
   let disposed = false;
   let contextLost = false;
   let inFrame = false;
+  let pausedByHide = false;
   const timers = new Set<ReturnType<typeof globalThis.setTimeout>>();
 
   const isHidden = (): boolean => Boolean(doc?.hidden);
@@ -247,8 +256,15 @@ export function createGameLifecycle(options: LifecycleOptions): GameLifecycle {
     if (disposed) return;
     if (isHidden()) {
       cancel();
+      pausedByHide = true;
       onHide?.();
+      targets.audio?.suspend?.();
     } else {
+      if (pausedByHide) {
+        pausedByHide = false;
+        onShow?.();
+        targets.audio?.resume?.();
+      }
       resumeIfPaused();
     }
   };
@@ -274,14 +290,21 @@ export function createGameLifecycle(options: LifecycleOptions): GameLifecycle {
     if (disposed) return;
     if ((e as PageTransitionEvent).persisted) {
       cancel();
+      pausedByHide = true;
       onHide?.();
+      targets.audio?.suspend?.();
       return;
     }
     disposeAll();
   };
 
-  const onPageShow = (): void => {
+  const onPageShow = (e: Event): void => {
     if (disposed) return;
+    if (!isHidden() && (pausedByHide || (e as PageTransitionEvent).persisted)) {
+      pausedByHide = false;
+      onShow?.();
+      targets.audio?.resume?.();
+    }
     resumeIfPaused();
   };
 

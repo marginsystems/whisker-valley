@@ -92,6 +92,7 @@ export class Coach {
   private flat = false;
   private shown: Tip | null = null;
   private shownFor = 0;
+  private shownOn = false;
   private playing = false;
   private gap = 0;
   private quiet = SOON;
@@ -102,6 +103,7 @@ export class Coach {
     this.later = [...LATER[style], ...FIRST[style]];
     this.done.clear();
     this.shown = null;
+    this.shownOn = false;
     this.gap = FADE;
     this.quiet = SOON;
     this.el.classList.remove('on');
@@ -149,7 +151,11 @@ export class Coach {
   update(dt: number, playing: boolean): void {
     if (!this.style) return;
     this.playing = playing;
-    this.el.classList.toggle('on', playing && this.shown !== null);
+    const on = playing && this.shown !== null;
+    if (on !== this.shownOn) {
+      this.shownOn = on;
+      this.el.classList.toggle('on', on);
+    }
     if (!playing) return;
     if (!this.started && FIRST[this.style].every((t) => this.done.has(t.step))) {
       this.started = true;

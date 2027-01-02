@@ -87,8 +87,9 @@ export type Kit = Map<string, THREE.Object3D>;
 
 const loader = new GLTFLoader();
 
-export async function loadKit(url: string): Promise<Kit> {
+export async function loadKit(url: string, trimReady?: Promise<void>): Promise<Kit> {
   const gltf = await loader.loadAsync(url);
+  if (trimReady) await trimReady;
   const kit: Kit = new Map();
   gltf.scene.updateMatrixWorld(true);
   for (const child of [...gltf.scene.children]) {
@@ -108,12 +109,16 @@ export async function loadKit(url: string): Promise<Kit> {
   return kit;
 }
 
-export async function loadKits(urls: Record<string, string>, onProgress: (done: number, total: number) => void): Promise<Kit> {
+export async function loadKits(
+  urls: Record<string, string>,
+  onProgress: (done: number, total: number) => void,
+  trimReady?: Promise<void>,
+): Promise<Kit> {
   const all: Kit = new Map();
   const entries = Object.entries(urls);
   let done = 0;
   await Promise.all(entries.map(async ([, url]) => {
-    const kit = await loadKit(url);
+    const kit = await loadKit(url, trimReady);
     for (const [k, v] of kit) all.set(k, v);
     onProgress(++done, entries.length);
   }));
@@ -163,7 +168,9 @@ export class KitInstancer {
   private batches = new Map<string, Batch>();
   private tmp = new THREE.Matrix4();
 
-  constructor(private kit: Kit) {}
+  private kit: Kit;
+
+  constructor(kit: Kit) { this.kit = kit; }
 
   place(name: string, x: number, y: number, z: number, ry = 0, scale: THREE.Vector3 | number = 1): void {
     const s = typeof scale === 'number' ? new THREE.Vector3(scale, scale, scale) : scale;
@@ -192,8 +199,15 @@ export class KitInstancer {
       im.castShadow = b.castShadow;
       im.receiveShadow = true;
       im.computeBoundingSphere();
+      im.updateMatrix();
+      im.matrixAutoUpdate = false;
+      im.matrixWorldAutoUpdate = false;
       g.add(im);
     }
+    g.updateMatrix();
+    g.updateMatrixWorld(true);
+    g.matrixAutoUpdate = false;
+    g.matrixWorldAutoUpdate = false;
     return g;
   }
 }

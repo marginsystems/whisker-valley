@@ -370,6 +370,10 @@ export class Destructibles {
         mesh.raycast = () => {};
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         for (let i = 0; i < props.length; i++) mesh.setMatrixAt(i, HIDDEN);
+        mesh.updateMatrix();
+        mesh.updateMatrixWorld(true);
+        mesh.matrixAutoUpdate = false;
+        mesh.matrixWorldAutoUpdate = false;
         this.group.add(mesh);
         list.push({ mesh, local: o.matrixWorld.clone() });
       });

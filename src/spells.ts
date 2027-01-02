@@ -288,6 +288,9 @@ export class Spells {
   private arc = arcGeometry(2.1, 3.3, Math.PI * 0.95);
   private meteorRock: THREE.Object3D;
   private activeHole: { pos: THREE.Vector3; swallowed: number; triggerWarp(): void; close(): void } | null = null;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  private carveTimers = new Set<ReturnType<typeof setTimeout>>();
+  private disposed = false;
 
   // Live Zenith charge visuals (blazing sun overhead + rotating golden ground sigil).
   private previewSun: THREE.Mesh;
@@ -302,7 +305,22 @@ export class Spells {
   private lastPreviewRadius = 2.6;
   private previewWasActive = false;
 
-  constructor(private scene: THREE.Scene, private physics: Physics, private props: Destructibles, private chunks: Chunks, private fx: Effects, private sfx: Sfx, kit: Kit, private playerCollider: () => RAPIER.Collider) {
+  private scene: THREE.Scene;
+  private physics: Physics;
+  private props: Destructibles;
+  private chunks: Chunks;
+  private fx: Effects;
+  private sfx: Sfx;
+  private playerCollider: () => RAPIER.Collider;
+
+  constructor(scene: THREE.Scene, physics: Physics, props: Destructibles, chunks: Chunks, fx: Effects, sfx: Sfx, kit: Kit, playerCollider: () => RAPIER.Collider) {
+    this.scene = scene;
+    this.physics = physics;
+    this.props = props;
+    this.chunks = chunks;
+    this.fx = fx;
+    this.sfx = sfx;
+    this.playerCollider = playerCollider;
     this.meteorRock = piece(kit, 'Rock_B');
     this.previewSunMat = createSolarMaterial(0.15, 0.95);
     this.previewSun = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), this.previewSunMat);
@@ -427,8 +445,41 @@ export class Spells {
     return this.activeHole ? this.activeHole.pos : null;
   }
 
+  private after(ms: number, fn: () => void, isCarve = false): ReturnType<typeof setTimeout> {
+    if (this.disposed) return 0 as unknown as ReturnType<typeof setTimeout>;
+    const id = setTimeout(() => {
+      this.timers.delete(id);
+      if (isCarve) this.carveTimers.delete(id);
+      if (this.disposed) return;
+      fn();
+    }, ms);
+    this.timers.add(id);
+    if (isCarve) this.carveTimers.add(id);
+    return id;
+  }
+
   /** Drop carves still waiting (the valley is being rebuilt). */
-  cancelCarves(): void { this.carves.length = 0; this.carvePending.clear(); }
+  cancelCarves(): void {
+    this.carves.length = 0;
+    this.carvePending.clear();
+    for (const id of this.carveTimers) {
+      this.timers.delete(id);
+      clearTimeout(id);
+    }
+    this.carveTimers.clear();
+  }
+
+  /** Cancels delayed spell timers, pending carves, and active effects on teardown. Idempotent. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.cancelCarves();
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
+    if (this.activeHole) this.activeHole.close();
+    if (this.previewLightHandle) { this.previewLightHandle.release(); this.previewLightHandle = null; }
+    this.active.length = 0;
+  }
 
   update(dt: number): void {
     // Carves queued earlier first: ones queued by this frame's blasts wait for the next frame.
@@ -819,11 +870,11 @@ export class Spells {
       const distHole = toHole.length();
       if (distHole < 40 && (distHole < 6 || toHole.normalize().dot(fwd) > 0.22)) {
         const hole = this.activeHole;
-        setTimeout(() => hole.triggerWarp(), Math.min(220, Math.round((distHole / 52) * 1000)));
+        this.after(Math.min(220, Math.round((distHole / 52) * 1000)), () => hole.triggerWarp());
       }
     }
     for (let i = 0; i < 3; i++) {
-      setTimeout(() => this.fx.ring(origin.clone().addScaledVector(fwd, 1.5 + i * 1.2), fwd, new THREE.Color(1.4, 0.95, 3.0), 0.3, 7 + i * 3, 0.45 + i * 0.1, 0.18), i * 60);
+      this.after(i * 60, () => this.fx.ring(origin.clone().addScaledVector(fwd, 1.5 + i * 1.2), fwd, new THREE.Color(1.4, 0.95, 3.0), 0.3, 7 + i * 3, 0.45 + i * 0.1, 0.18));
     }
     this.fx.sigil(origin.clone().addScaledVector(fwd, 1.2).setY(heightAt(origin.x, origin.z) + 0.18), new THREE.Color(1.6, 1.0, 3.2), 0.8, 5.5, 0.55);
     for (let i = 0; i < 140; i++) {
@@ -843,11 +894,12 @@ export class Spells {
       if (ch && ch.extent > 3.5) {
         const at = origin.clone().addScaledVector(fwd, hitWall.timeOfImpact + 0.6);
         const delay = hitWall.timeOfImpact / 42;
-        setTimeout(() => {
+        this.after(delay * 1000, () => {
+          if (!ch.alive) return;
           this.chunks.carve(ch, at, new THREE.Vector3(1.5, 1.7, 1.5).multiplyScalar(power), Math.atan2(fwd.x, fwd.z), fwd.clone().multiplyScalar(11 * power).add(new THREE.Vector3(0, 1.5, 0)), 6 * power, 7);
           this.fx.shake(0.35);
           this.fx.freeze(0.05);
-        }, delay * 1000);
+        }, true);
       }
     }
     const shoved = new Set<number>();

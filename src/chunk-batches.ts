@@ -153,6 +153,10 @@ export class ChunkBatches {
       // The batch's own bounds go stale as pieces move; each instance is culled on its own.
       mesh.frustumCulled = false;
       mesh.name = `chunks:${material.name || material.type}`;
+      mesh.updateMatrix();
+      mesh.updateMatrixWorld(true);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrixWorldAutoUpdate = false;
       this.parent.add(mesh);
       b = { mesh, live: 0, capacity: MIN_VERTICES, quiet: 0 };
       this.batches.set(key, b);

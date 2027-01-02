@@ -21,7 +21,7 @@ const ORDER: SpellKind[] = ['cleave', 'fireball', 'push', 'meteor', 'zenith', 'b
 const RING_CIRCUMFERENCE = 2 * Math.PI * 19;
 
 export class Hud {
-  private slots = new Map<SpellKind, { el: HTMLElement; cool: HTMLElement; until: number; total: number }>();
+  private slots = new Map<SpellKind, { el: HTMLElement; cool: HTMLElement; until: number; total: number; lastClip: string }>();
   private castName = document.getElementById('cast-name')!;
   private comboEl = document.getElementById('combo')!;
   private comboNum = this.comboEl.querySelector<HTMLElement>('.num')!;
@@ -38,6 +38,18 @@ export class Hud {
   private popTimer = 0;
   private hinted: SpellKind | null = null;
   private lastBossHp = -1;
+  private bossOn = false;
+  private lastReadySpell: SpellKind | null = null;
+  private chargeRingOn = false;
+  private lastChargeColor = '';
+  private lastChargeOffset = '';
+  private cueOn = false;
+  private lastCueColor = '';
+  private cutOn = false;
+  private lastCutKey = '';
+  private stickOn = false;
+  private lastKx = '';
+  private lastKy = '';
   private chargeRing = document.getElementById('charge-ring')!;
   private chargeFill = this.chargeRing.querySelector<SVGCircleElement>('.fill')!;
   private gestureCue = document.getElementById('gesture-cue')!;
@@ -69,7 +81,7 @@ export class Hud {
       el.style.color = SPELL_INFO[k].colour;
       el.innerHTML = `${ICONS[k]}<span class="key">${i + 1}</span><span class="name">${SPELL_INFO[k].name}</span><i class="cool"></i>`;
       bar.appendChild(el);
-      this.slots.set(k, { el, cool: el.querySelector('.cool')!, until: 0, total: 1 });
+      this.slots.set(k, { el, cool: el.querySelector('.cool')!, until: 0, total: 1, lastClip: '' });
     });
     // Phones have no space bar: the last button jumps. It only shows with the touch controls.
     const jump = document.createElement('div');
@@ -100,40 +112,82 @@ export class Hud {
 
   /** Highlight whichever spell medallion the tracked hand pose is priming, plus charge ring around reticle. */
   setPoseFeedback(readySpell: SpellKind | null, charge: number, cueText: string | null): void {
-    for (const [k, s] of this.slots) {
-      s.el.classList.toggle('primed', k === readySpell);
+    if (readySpell !== this.lastReadySpell) {
+      this.lastReadySpell = readySpell;
+      for (const [k, s] of this.slots) {
+        s.el.classList.toggle('primed', k === readySpell);
+      }
     }
     const showRing = charge > 0.02;
-    this.chargeRing.classList.toggle('on', showRing);
+    if (showRing !== this.chargeRingOn) {
+      this.chargeRingOn = showRing;
+      this.chargeRing.classList.toggle('on', showRing);
+    }
     if (showRing) {
       const col = readySpell ? SPELL_INFO[readySpell].colour : '#ffe066';
-      this.chargeRing.style.color = col;
-      this.chargeFill.style.strokeDashoffset = `${RING_CIRCUMFERENCE * (1 - Math.min(1, charge))}`;
+      if (col !== this.lastChargeColor) {
+        this.lastChargeColor = col;
+        this.chargeRing.style.color = col;
+      }
+      const offset = `${RING_CIRCUMFERENCE * (1 - Math.min(1, charge))}`;
+      if (offset !== this.lastChargeOffset) {
+        this.lastChargeOffset = offset;
+        this.chargeFill.style.strokeDashoffset = offset;
+      }
     }
     if (cueText) {
       this.cueWords.follow(cueText);
-      this.gestureCue.style.color = readySpell ? SPELL_INFO[readySpell].colour : '#f4efff';
-      this.gestureCue.classList.add('on');
-    } else {
+      const col = readySpell ? SPELL_INFO[readySpell].colour : '#f4efff';
+      if (col !== this.lastCueColor) {
+        this.lastCueColor = col;
+        this.gestureCue.style.color = col;
+      }
+      if (!this.cueOn) {
+        this.cueOn = true;
+        this.gestureCue.classList.add('on');
+      }
+    } else if (this.cueOn) {
+      this.cueOn = false;
       this.gestureCue.classList.remove('on');
     }
   }
 
   /** The cut being drawn with a pinch or mouse drag, in screen pixels (null hides it with a fade). */
   drawCut(a: { x: number; y: number } | null, b?: { x: number; y: number }): void {
-    if (!a || !b) { this.cutSvg.classList.remove('on'); return; }
-    const d = `M${a.x.toFixed(1)} ${a.y.toFixed(1)} L${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
-    for (const p of this.cutPaths) p.setAttribute('d', d);
-    this.cutDots[0]!.setAttribute('cx', a.x.toFixed(1)); this.cutDots[0]!.setAttribute('cy', a.y.toFixed(1));
-    this.cutDots[1]!.setAttribute('cx', b.x.toFixed(1)); this.cutDots[1]!.setAttribute('cy', b.y.toFixed(1));
-    this.cutSvg.classList.add('on');
+    if (!a || !b) {
+      if (this.cutOn) {
+        this.cutOn = false;
+        this.lastCutKey = '';
+        this.cutSvg.classList.remove('on');
+      }
+      return;
+    }
+    const ax = a.x.toFixed(1), ay = a.y.toFixed(1), bx = b.x.toFixed(1), by = b.y.toFixed(1);
+    const key = `${ax},${ay},${bx},${by}`;
+    if (key !== this.lastCutKey) {
+      this.lastCutKey = key;
+      const d = `M${ax} ${ay} L${bx} ${by}`;
+      for (const p of this.cutPaths) p.setAttribute('d', d);
+      this.cutDots[0]!.setAttribute('cx', ax); this.cutDots[0]!.setAttribute('cy', ay);
+      this.cutDots[1]!.setAttribute('cx', bx); this.cutDots[1]!.setAttribute('cy', by);
+    }
+    if (!this.cutOn) {
+      this.cutOn = true;
+      this.cutSvg.classList.add('on');
+    }
   }
 
   /** The movement joystick: shown while the other hand pinches; x, y in -1..1. */
   stick(on: boolean, x = 0, y = 0): void {
-    this.stickEl.classList.toggle('on', on);
-    this.knob.style.setProperty('--kx', `${(x * 36).toFixed(1)}px`);
-    this.knob.style.setProperty('--ky', `${(y * 36).toFixed(1)}px`);
+    if (on !== this.stickOn) {
+      this.stickOn = on;
+      this.stickEl.classList.toggle('on', on);
+    }
+    if (!on) return;
+    const kx = `${(x * 36).toFixed(1)}px`;
+    const ky = `${(y * 36).toFixed(1)}px`;
+    if (kx !== this.lastKx) { this.lastKx = kx; this.knob.style.setProperty('--kx', kx); }
+    if (ky !== this.lastKy) { this.lastKy = ky; this.knob.style.setProperty('--ky', ky); }
   }
 
   /** Flash a short message where spell names appear. */
@@ -209,7 +263,11 @@ export class Hud {
 
   /** Show and animate the health of the giant cat while it is awake. */
   setBoss(awake: boolean, hp: number): void {
-    this.bossBar.classList.toggle('on', awake && hp > 0);
+    const on = awake && hp > 0;
+    if (on !== this.bossOn) {
+      this.bossOn = on;
+      this.bossBar.classList.toggle('on', on);
+    }
     if (hp !== this.lastBossHp) {
       if (this.lastBossHp > 0 && hp < this.lastBossHp && awake) {
         this.bossBar.classList.remove('hit');
@@ -246,7 +304,11 @@ export class Hud {
     for (const s of this.slots.values()) {
       const k = Math.max(0, (s.until - now) / s.total);
       // Drain the shade down the medallion; scaling the circle itself squashed it into an oval.
-      s.cool.style.clipPath = `inset(${((1 - k) * 100).toFixed(1)}% 0 0 0)`;
+      const clip = `inset(${((1 - k) * 100).toFixed(1)}% 0 0 0)`;
+      if (clip !== s.lastClip) {
+        s.lastClip = clip;
+        s.cool.style.clipPath = clip;
+      }
     }
     const record = this.chain.isBest;
     if (this.chain.update(now) >= CHAIN_MIN) {

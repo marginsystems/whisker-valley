@@ -127,7 +127,7 @@ export class Sfx {
   /** Call from a user gesture: creates the AudioContext, decodes, starts loops. */
   unlock(): void {
     if (this.disposed) return;
-    if (this.ctx) { void this.ctx.resume(); return; }
+    if (this.ctx) { this.resume(); return; }
     let ctx: AudioContext;
     try { ctx = new AudioContext(); } catch { return; }
     this.ctx = ctx;
@@ -157,15 +157,35 @@ export class Sfx {
     void this.decodeAll();
   }
 
+  /** Suspend audio while hidden/backgrounded (saves mobile battery and keeps iOS audio clean). */
+  suspend(): void {
+    const ctx = this.ctx;
+    if (this.disposed || !ctx || ctx.state !== 'running') return;
+    if (typeof ctx.suspend === 'function') {
+      try { void ctx.suspend()?.catch(() => {}); } catch { /* ignore */ }
+    }
+  }
+
+  /** Resume audio when returning to foreground or on a user gesture (handles iOS 'interrupted'). */
+  resume(): void {
+    const ctx = this.ctx;
+    if (this.disposed || !ctx || ctx.state === 'running' || ctx.state === 'closed') return;
+    if (typeof ctx.resume === 'function') {
+      try { void ctx.resume()?.catch(() => {}); } catch { /* ignore */ }
+    }
+  }
+
   private async decodeAll(): Promise<void> {
     const ctx = this.ctx;
     if (!ctx || this.disposed) return;
     const decode = async (file: string): Promise<AudioBuffer | null> => {
       try {
-        const bytes = await this.raw.get(file);
+        const pending = this.raw.get(file);
+        this.raw.delete(file);
+        const bytes = await pending;
         if (!bytes || this.disposed || this.ctx !== ctx) return null;
-        // decodeAudioData detaches the buffer; copy so a retry stays possible.
-        const decoded = await ctx.decodeAudioData(bytes.slice(0));
+        // Pass raw bytes directly without copying; decodeAll runs once per AudioContext.
+        const decoded = await ctx.decodeAudioData(bytes);
         if (this.disposed || this.ctx !== ctx) return null;
         return decoded;
       } catch {

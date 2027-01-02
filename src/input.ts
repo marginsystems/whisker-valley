@@ -32,8 +32,19 @@ export class Input {
   private recentY: number[] = [];
   private playing = false;
   private asks = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  private canvas: HTMLCanvasElement;
+  private signal: AbortSignal | undefined;
+
+  constructor(canvas: HTMLCanvasElement, signal?: AbortSignal) {
+    this.canvas = canvas;
+    this.signal = signal;
+    const opts = signal ? { signal } : undefined;
+    signal?.addEventListener('abort', () => {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+    }, { once: true });
     addEventListener('keydown', (e) => {
       // Arrows and Space must never scroll the page around the game. On the menu Space presses the button in focus.
       const button = e.target instanceof HTMLButtonElement && !this.playing;
@@ -41,9 +52,9 @@ export class Input {
       if (e.repeat || !this.playing) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
-    });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => { this.keys.clear(); this.cancelCut(); });
+    }, opts);
+    addEventListener('keyup', (e) => this.keys.delete(e.code), opts);
+    addEventListener('blur', () => { this.keys.clear(); this.cancelCut(); }, opts);
     addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       if (this.leftDown && this.dragCut(e.movementX, e.movementY)) return; // lock view while aiming the precision cut line
@@ -52,7 +63,7 @@ export class Input {
       this.recentX.push(e.movementX);
       this.recentY.push(e.movementY);
       if (this.recentX.length > 6) { this.recentX.shift(); this.recentY.shift(); }
-    });
+    }, opts);
     canvas.addEventListener('mousedown', (e) => {
       if (!this.locked) return;
       if (e.button === 0) {
@@ -62,20 +73,27 @@ export class Input {
         const dragY = this.recentY.reduce((a, b) => a + b, 0);
         this.clicks.push({ button: e.button, dx: dragX, dy: dragY });
       }
-    });
+    }, opts);
     addEventListener('mouseup', (e) => {
       if (e.button === 0) this.endCut();
-    });
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    }, opts);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault(), opts);
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
       if (this.locked) this.refusedAt = 0; else this.cancelCut();
-    });
+    }, opts);
     // Chrome refuses the mouse for a second after Esc, so Continue has to ask a few times.
     document.addEventListener('pointerlockerror', () => {
-      if (this.asks > 0) setTimeout(() => this.ask(), 450);
-      else this.refusedAt ||= performance.now();
-    });
+      if (this.asks > 0 && !this.signal?.aborted) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = undefined;
+          if (!this.signal?.aborted) this.ask();
+        }, 450);
+      } else {
+        this.refusedAt ||= performance.now();
+      }
+    }, opts);
   }
 
   /** Keys and clicks count while playing, not on the menu. */
@@ -83,6 +101,8 @@ export class Input {
   set active(on: boolean) {
     this.playing = on;
     this.asks = 0;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     this.refusedAt = 0;
     this.keys.clear();
     this.pressed.clear();

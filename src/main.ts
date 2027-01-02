@@ -78,7 +78,8 @@ async function main(): Promise<void> {
 
   const canvas = $<HTMLCanvasElement>('game');
   const fingers = touchFirst();
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  // Only fullscreen OutputPass renders to the default framebuffer, so it never needs a depth buffer.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' });
   const MAX_DPR = Math.min(devicePixelRatio, 1.25);
   renderer.setPixelRatio(MAX_DPR);
   renderer.setSize(innerWidth, innerHeight);
@@ -91,6 +92,10 @@ async function main(): Promise<void> {
 
   const BASE_CAMERA_FOV = 70;
   const scene = new THREE.Scene();
+  // Scene stays at identity forever; disabling matrixAutoUpdate prevents a force=true cascade across static subtrees every frame.
+  scene.matrixAutoUpdate = false;
+  scene.updateMatrix();
+  scene.updateMatrixWorld(true);
   const initialAspect = innerHeight > 0 ? innerWidth / innerHeight : 1;
   const camera = new THREE.PerspectiveCamera(fitPortraitFov(BASE_CAMERA_FOV, initialAspect), initialAspect, 0.05, 1500);
   scene.add(camera);
@@ -100,6 +105,8 @@ async function main(): Promise<void> {
   let runFrame: (() => void) | null = null;
   let activeTouch: TouchControls | null = null;
   let activeTracker: HandTracker | null = null;
+  let activeSpells: Spells | null = null;
+  let activeCreatures: ValleyCreatures | null = null;
   let startingCamera: AbortController | null = null;
   let loadedKit: Kit | null = null;
   const teardownAbort = new AbortController();
@@ -117,6 +124,8 @@ async function main(): Promise<void> {
         startingCamera?.abort();
         startingCamera = null;
         activeTracker?.stop();
+        activeSpells?.dispose();
+        activeCreatures?.dispose();
         downloadsDone();
         delete (window as unknown as Record<string, unknown>)['__wizard'];
       },
@@ -128,19 +137,17 @@ async function main(): Promise<void> {
   const CHARACTER_BYTES = 2_998_420;
   const loaded = { kits: 0, nature: 0, character: 0 };
   const showLoaded = (): void => { if (!lifecycle.disposed) progress(0.04 + 0.46 * (loaded.kits * 0.4 + loaded.nature * 0.35 + loaded.character * 0.25)); };
-  const kitsReady = loadTrimAtlas(renderer).then(() => loadKits({
-    forest: 'assets/props/forest.glb',
+  const trimReady = loadTrimAtlas(renderer);
+  const kitsReady = loadKits({
     buildings: 'assets/props/gothic_buildings.glb',
     street: 'assets/props/gothic_street.glb',
     town: 'assets/props/town_props.glb',
     rocks: 'assets/props/rocks.glb',
-    tower: 'assets/props/watchtower.glb',
     wilds: 'assets/props/gothic_wilds.glb',
-    cover: 'assets/props/ground_cover.glb',
     chapel: 'assets/props/gothic_chapel.glb',
     monument: 'assets/props/monument.glb',
     gothic: 'assets/props/gothic.glb',
-  }, (d, t) => { loaded.kits = d / t; showLoaded(); }));
+  }, (d, t) => { loaded.kits = d / t; showLoaded(); }, trimReady);
   const natureReady = loadNature(NATURE_MODELS, (d, t) => { loaded.nature = d / t; showLoaded(); });
   const characterReady = Player.fetchModel((b) => { loaded.character = Math.min(1, b / CHARACTER_BYTES); showLoaded(); });
   // A failure is reported where each one is awaited; without this the browser also logs it as unhandled.
@@ -198,6 +205,9 @@ async function main(): Promise<void> {
   lifecycle.targets.effects = fx;
   const sfx = new Sfx();
   lifecycle.targets.audio = sfx;
+  const recoverAudio = (): void => { sfx.resume(); };
+  addEventListener('pointerdown', recoverAudio, { passive: true, signal: teardownAbort.signal });
+  addEventListener('keydown', recoverAudio, { passive: true, signal: teardownAbort.signal });
   const chunks = new Chunks(physics, fx, sfx);
   for (const b of town.buildings) for (const p of b.parts) patchValleyMaterial(p.material);
   chunks.addBuildings(town.buildings);
@@ -205,6 +215,7 @@ async function main(): Promise<void> {
   const landmarks = new Landmarks(town.buildings, chunks);
   const sites = new Map(landmarks.all.map((l) => [l, boundsOf(l.buildings.flatMap((b) => b.parts))]));
   const creatures = new ValleyCreatures(fx, sfx);
+  activeCreatures = creatures;
   scene.add(creatures.group);
   const props = new Destructibles(kit, physics, fx, sfx, chunks);
   placeDestructibles(props, town.blocked);
@@ -221,6 +232,7 @@ async function main(): Promise<void> {
   if (lifecycle.disposed) return;
 
   const spells = new Spells(scene, physics, props, chunks, fx, sfx, kit, () => player.collider);
+  activeSpells = spells;
   spells.onCrater = (x, z, r, depth) => ground.addCrater(x, z, r, depth);
   spells.onSlash = (ax, az, bx, bz, w, d) => ground.addSlash(ax, az, bx, bz, w, d);
   const BEST_KEY = 'whisker-valley.bestChain';
@@ -297,7 +309,7 @@ async function main(): Promise<void> {
     }, 580);
   };
   spells.onBlackHoleWarp = (_pos, swallowed) => warpToNextPlanet(swallowed);
-  const input = new Input(canvas);
+  const input = new Input(canvas, teardownAbort.signal);
   const tracker = new HandTracker();
   activeTracker = tracker;
   const gestures = new GestureRecognizer();
@@ -370,27 +382,34 @@ async function main(): Promise<void> {
     const collect = (o: THREE.Object3D): void => o.traverse((m) => { if (m instanceof THREE.Mesh) for (const x of [m.material].flat()) mats.add(x); });
     for (const o of kit.values()) collect(o);
     if (town.windmillRotor) collect(town.windmillRotor);
-    await chunks.prewarm(compile, scene, camera, mats, () => post.composer.render(0), [...fx.warmMaterials(), ...spells.warmMaterials()]);
+    // Warm meteorRock + instancer originals + shard batches in one unified shadow+scene+post render.
+    camera.updateMatrixWorld();
+    const warmObjects = spells.warmObjects();
+    const warmAt = new THREE.Vector3(0, 0, -6).applyMatrix4(camera.matrixWorld);
+    for (const o of warmObjects) {
+      o.position.copy(warmAt);
+      o.traverse((m) => { m.frustumCulled = false; });
+      scene.add(o);
+    }
+    try {
+      await chunks.prewarm(
+        compile,
+        scene,
+        camera,
+        mats,
+        () => instancer.warm(() => {
+          renderer.shadowMap.needsUpdate = true;
+          post.composer.render(0);
+        }),
+        [...fx.warmMaterials(), ...spells.warmMaterials()],
+      );
+    } finally {
+      for (const o of warmObjects) scene.remove(o);
+    }
     if (lifecycle.disposed) return;
   }
   await step(0.94);
   if (lifecycle.disposed) return;
-  // One frame with the shadow map drawn while the instanced parts' originals still draw themselves too, so their
-  // own shadow programs exist before play (a part leaves its batch if the game ever swaps its material).
-  // The meteor rock is drawn as it is, with a shadow; its shadow program used to get compiled in the title
-  // fly-over by parts that are now instanced, so compile it here.
-  const warmObjects = spells.warmObjects();
-  const warmAt = new THREE.Vector3(0, 0, -6).applyMatrix4(camera.matrixWorld);
-  for (const o of warmObjects) {
-    o.position.copy(warmAt);
-    o.traverse((m) => { m.frustumCulled = false; });
-    scene.add(o);
-  }
-  instancer.warm(() => {
-    renderer.shadowMap.needsUpdate = true;
-    post.composer.render(0);
-  });
-  for (const o of warmObjects) scene.remove(o);
   instancer.activate();
   downloadsDone();
   progress(1, 'Ready to pounce');
@@ -554,14 +573,14 @@ async function main(): Promise<void> {
   addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && playing && !document.pointerLockElement) pause();
   }, { signal: teardownAbort.signal });
-  canvas.addEventListener('click', () => { if (playing && !input.locked && !input.touch) input.lock(); });
+  canvas.addEventListener('click', () => { if (playing && !input.locked && !input.touch) input.lock(); }, { signal: teardownAbort.signal });
   // A laptop with a touchscreen switches over the first time a finger plays.
   const touch = new TouchControls(input, canvas, $('stick'), hudEl, () => {
     if (!playing || handMode || input.touch) return;
     input.touch = true;
     hudEl.classList.add('touch');
     coach.start('touch');
-  });
+  }, teardownAbort.signal);
   activeTouch = touch;
   $('touch-menu').addEventListener('click', pause);
   menu.classList.toggle('touch', fingers);
@@ -570,10 +589,11 @@ async function main(): Promise<void> {
 
   // ---- casting -------------------------------------------------------------
   const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  const aimTargetDir = new THREE.Vector3();
   const aimTarget = (out: THREE.Vector3): THREE.Vector3 => {
-    const dir = camera.getWorldDirection(new THREE.Vector3());
-    ray.origin = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
-    ray.dir = { x: dir.x, y: dir.y, z: dir.z };
+    const dir = camera.getWorldDirection(aimTargetDir);
+    ray.origin.x = camera.position.x; ray.origin.y = camera.position.y; ray.origin.z = camera.position.z;
+    ray.dir.x = dir.x; ray.dir.y = dir.y; ray.dir.z = dir.z;
     const hit = physics.world.castRay(ray, 140, true, undefined, undefined, player.collider);
     return out.copy(camera.position).addScaledVector(dir, hit ? hit.timeOfImpact : 70);
   };
@@ -1087,8 +1107,8 @@ async function main(): Promise<void> {
       if (cAim) {
         hud.setTarget(cAim);
       } else {
-        ray.origin = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
-        ray.dir = { x: aimCheckDir.x, y: aimCheckDir.y, z: aimCheckDir.z };
+        ray.origin.x = camera.position.x; ray.origin.y = camera.position.y; ray.origin.z = camera.position.z;
+        ray.dir.x = aimCheckDir.x; ray.dir.y = aimCheckDir.y; ray.dir.z = aimCheckDir.z;
         const hit = physics.world.castRay(ray, 46, true, undefined, undefined, player.collider);
         const hitBody = hit ? physics.bodyOfCollider(hit.collider.handle) : undefined;
         hud.setTarget(hitBody && (hitBody.kind === 'prop' || hitBody.kind === 'chunk') ? 'hit' : '');

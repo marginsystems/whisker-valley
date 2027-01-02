@@ -289,6 +289,10 @@ export function buildTerrain(): Terrain {
   const mesh = new THREE.Mesh(geo, groundMaterial());
   mesh.receiveShadow = true;
   mesh.name = 'terrain';
+  mesh.updateMatrix();
+  mesh.updateMatrixWorld(true);
+  mesh.matrixAutoUpdate = false;
+  mesh.matrixWorldAutoUpdate = false;
 
   const res = TERRAIN_SEGMENTS + 1;
   const data = new Float32Array(res * res * 2);

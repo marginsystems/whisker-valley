@@ -127,6 +127,10 @@ export class Chunks {
 
   constructor(private physics: Physics, private fx: Effects, private sfx: Sfx) {
     this.group.name = 'chunks';
+    this.group.updateMatrix();
+    this.group.updateMatrixWorld(true);
+    this.group.matrixAutoUpdate = false;
+    this.group.matrixWorldAutoUpdate = false;
   }
 
   // ---- Buildings ----

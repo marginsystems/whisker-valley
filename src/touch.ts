@@ -30,8 +30,9 @@ export class TouchControls {
   private lastY = 0;
   private input: Input;
 
-  constructor(input: Input, canvas: HTMLCanvasElement, stickEl: HTMLElement, buttons: HTMLElement, onTouch: () => void) {
+  constructor(input: Input, canvas: HTMLCanvasElement, stickEl: HTMLElement, buttons: HTMLElement, onTouch: () => void, signal?: AbortSignal) {
     this.input = input;
+    const opts = signal ? { signal } : undefined;
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch') return;
       onTouch();
@@ -49,7 +50,7 @@ export class TouchControls {
         this.lastY = e.clientY;
       } else return;
       this.hold(canvas, e.pointerId);
-    });
+    }, opts);
     canvas.addEventListener('pointermove', (e) => {
       if (e.pointerId === this.walkId) this.push(e.clientX - this.fromX, e.clientY - this.fromY);
       else if (e.pointerId === this.lookId) {
@@ -58,11 +59,11 @@ export class TouchControls {
         this.lastY = e.clientY;
         this.looked = true;
       }
-    });
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(type, (e) => this.lift(e.pointerId));
+    }, opts);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(type, (e) => this.lift(e.pointerId), opts);
     // Two quick taps would zoom the page.
-    canvas.addEventListener('touchend', (e) => { if (input.touch) e.preventDefault(); }, { passive: false });
-    for (const el of buttons.querySelectorAll<HTMLElement>('[data-spell]')) this.wire(el, el.dataset['spell']!);
+    canvas.addEventListener('touchend', (e) => { if (input.touch) e.preventDefault(); }, signal ? { passive: false, signal } : { passive: false });
+    for (const el of buttons.querySelectorAll<HTMLElement>('[data-spell]')) this.wire(el, el.dataset['spell']!, signal);
   }
 
   /** Let go of everything: the menu opened, or the page lost focus. */
@@ -90,8 +91,9 @@ export class TouchControls {
     try { el.setPointerCapture(id); } catch { /* the finger already left */ }
   }
 
-  private wire(el: HTMLElement, spell: string): void {
+  private wire(el: HTMLElement, spell: string, signal?: AbortSignal): void {
     const { input } = this;
+    const opts = signal ? { signal } : undefined;
     let id: number | null = null, x = 0, y = 0;
     el.addEventListener('pointerdown', (e) => {
       if (!input.touch || id !== null) return;
@@ -103,22 +105,22 @@ export class TouchControls {
       el.classList.add('held');
       if (spell === 'cleave') input.beginCut();
       else input.press(HELD_KEY[spell] ?? TAP_KEY[spell]!);
-    });
+    }, opts);
     el.addEventListener('pointermove', (e) => {
       if (e.pointerId !== id || spell !== 'cleave') return;
       input.dragCut((e.clientX - x) * LOOK, (e.clientY - y) * LOOK);
       x = e.clientX;
       y = e.clientY;
-    });
+    }, opts);
     const end = (e: PointerEvent): void => {
       if (e.pointerId !== id) return;
       id = null;
       el.classList.remove('held');
       if (spell === 'cleave') { if (e.type === 'pointerup') input.endCut(); else input.cancelCut(); } else input.release(HELD_KEY[spell] ?? TAP_KEY[spell]!);
     };
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
-    el.addEventListener('lostpointercapture', end);
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('pointerup', end, opts);
+    el.addEventListener('pointercancel', end, opts);
+    el.addEventListener('lostpointercapture', end, opts);
+    el.addEventListener('contextmenu', (e) => e.preventDefault(), opts);
   }
 }

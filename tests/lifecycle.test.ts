@@ -8,6 +8,10 @@ import { Sfx } from '../src/audio.ts';
 import { Physics } from '../src/physics.ts';
 import { Effects } from '../src/fx/effects.ts';
 import { createFieldUniforms } from '../src/world/grass.ts';
+import { Spells } from '../src/spells.ts';
+import { ValleyCreatures } from '../src/world/creatures.ts';
+import { Input } from '../src/input.ts';
+import { TouchControls } from '../src/touch.ts';
 import { readFileSync } from 'node:fs';
 
 class FakeEventTarget extends EventTarget {
@@ -74,6 +78,8 @@ function makeMockRenderer(width: number, height: number, dpr = 1): THREE.WebGLRe
     setPixelRatio(r: number) { curDpr = r; },
     getClearColor(target: THREE.Color) { return target.setRGB(0, 0, 0); },
     getClearAlpha() { return 1; },
+    getRenderTarget() { return null; },
+    setRenderTarget() {},
     shadowMap: { enabled: true, autoUpdate: false, needsUpdate: false },
     dispose() {},
   } as unknown as THREE.WebGLRenderer;
@@ -843,4 +849,443 @@ test('Effects.dispose disposes particle buffers, scorch texture, active rings, d
   assert.equal(decalGeo, 1);
   assert.equal(scorchTex, 1);
   assert.equal(scene.children.length, 0);
+});
+
+test('createPost drops RT1 depthBuffer, disables depth on fullscreen passes, and resets ping-pong buffers before render', (t) => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = { innerWidth: 800, innerHeight: 600 };
+  t.after(() => { (globalThis as { window?: unknown }).window = prevWindow; });
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(70, 800 / 600, 0.1, 100);
+  const renderer = makeMockRenderer(800, 600, 1);
+  const post = createPost(renderer, scene, camera, false);
+
+  assert.equal(post.composer.renderTarget1.depthBuffer, false);
+  assert.equal(post.composer.renderTarget2.depthBuffer, true);
+  assert.equal(post.impact.material.depthTest, false);
+  assert.equal(post.impact.material.depthWrite, false);
+  const outputPass = post.composer.passes[post.composer.passes.length - 1] as { material: THREE.Material };
+  assert.equal(outputPass.material.depthTest, false);
+  assert.equal(outputPass.material.depthWrite, false);
+
+  // Even if readBuffer/writeBuffer were left swapped from a prior dynamic AfterimagePass frame,
+  // composer.render resets Pass 0 to target renderTarget2 (with depth) before running passes.
+  post.composer.readBuffer = post.composer.renderTarget1;
+  post.composer.writeBuffer = post.composer.renderTarget2;
+  let seenReadBuffer: THREE.WebGLRenderTarget | null = null;
+  let seenWriteBuffer: THREE.WebGLRenderTarget | null = null;
+  post.composer.passes = [{
+    enabled: true,
+    needsSwap: false,
+    renderToScreen: true,
+    render(_r: unknown, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+      seenReadBuffer = readBuffer;
+      seenWriteBuffer = writeBuffer;
+    },
+    setSize() {},
+    dispose() {},
+  } as never];
+  post.composer.render(0.016);
+  assert.equal(seenReadBuffer, post.composer.renderTarget2);
+  assert.equal(seenWriteBuffer, post.composer.renderTarget1);
+
+  post.dispose();
+});
+
+test('Effects keeps AfterimagePass disabled on initial exploration frames and enables it on slow-mo', (t) => {
+  const prevDocument = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({
+      width: 128,
+      height: 128,
+      getContext: () => ({
+        createRadialGradient: () => ({ addColorStop() {} }),
+        fillStyle: '',
+        fillRect() {},
+        beginPath() {},
+        arc() {},
+        fill() {},
+      }),
+    }),
+  };
+  t.after(() => { (globalThis as { document?: unknown }).document = prevDocument; });
+
+  const scene = new THREE.Scene();
+  const fakePost = {
+    afterimage: { enabled: false, uniforms: { damp: { value: 0.14 } } },
+    impact: {
+      uniforms: {
+        uZoom: { value: 0 },
+        uAberration: { value: 0 },
+        uFlash: { value: 0 },
+        uFlashColour: { value: new THREE.Color() },
+        uTimeSlow: { value: 0 },
+        uSolarGlow: { value: 0 },
+        uWarp: { value: 0 },
+        uTime: { value: 0 },
+        uWetLens: { value: 0 },
+      },
+    },
+  } as unknown as Post;
+  const fx = new Effects(scene, fakePost, createFieldUniforms());
+  const cam = new THREE.PerspectiveCamera();
+
+  // Frames 1..3 at 60 Hz with no slow-mo/impact/warp must NOT accidentally trigger AfterimagePass.
+  for (let i = 0; i < 3; i++) {
+    fx.update(1 / 60, 1 / 60, cam);
+    assert.equal(fakePost.afterimage.enabled, false);
+  }
+
+  // Triggering slow-mo smoothly activates AfterimagePass.
+  fx.setSlowMo(1);
+  for (let i = 0; i < 10; i++) fx.update(1 / 60, 1 / 60, cam);
+  assert.equal(fakePost.afterimage.enabled, true);
+
+  fx.dispose();
+});
+
+test('Sfx suspend/resume handles iOS interrupted state, lifecycle hide/show, and raw MP3 eviction without copying', async (t) => {
+  const fetchedBuffers = new Set<ArrayBuffer>();
+  const decodedBuffers: ArrayBuffer[] = [];
+  let suspendCalls = 0;
+  let resumeCalls = 0;
+
+  const makeParam = () => ({
+    value: 1,
+    cancelScheduledValues() {},
+    setValueAtTime() {},
+    setTargetAtTime() {},
+    exponentialRampToValueAtTime() {},
+    linearRampToValueAtTime() {},
+  });
+  const makeNode = () => ({
+    gain: makeParam(),
+    threshold: makeParam(),
+    knee: makeParam(),
+    ratio: makeParam(),
+    attack: makeParam(),
+    release: makeParam(),
+    frequency: makeParam(),
+    Q: makeParam(),
+    connect(dest: unknown) { return dest; },
+    disconnect() {},
+  });
+
+  let activeCtx: { state: string } | null = null;
+  class FakeIosAudioContext {
+    sampleRate = 44100;
+    currentTime = 0;
+    state: string = 'running';
+    destination = makeNode();
+    constructor() { activeCtx = this; }
+    createDynamicsCompressor() { return makeNode(); }
+    createGain() { return makeNode(); }
+    createBiquadFilter() { return makeNode(); }
+    createBuffer(_ch: number, len: number) {
+      const data = new Float32Array(len);
+      return { length: len, numberOfChannels: 1, sampleRate: 44100, duration: len / 44100, getChannelData: () => data };
+    }
+    createBufferSource() {
+      return {
+        buffer: null,
+        loop: false,
+        loopStart: 0,
+        loopEnd: 0,
+        playbackRate: makeParam(),
+        onended: null as (() => void) | null,
+        connect(dest: unknown) { return dest; },
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    }
+    decodeAudioData(buf: ArrayBuffer) {
+      decodedBuffers.push(buf);
+      return Promise.resolve({
+        length: 64,
+        numberOfChannels: 1,
+        sampleRate: 44100,
+        duration: 64 / 44100,
+        getChannelData: () => new Float32Array(64),
+      } as unknown as AudioBuffer);
+    }
+    suspend() {
+      suspendCalls++;
+      this.state = 'suspended';
+      return Promise.resolve();
+    }
+    resume() {
+      resumeCalls++;
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    close() {
+      this.state = 'closed';
+      return Promise.resolve();
+    }
+  }
+
+  const prevAudioCtx = (globalThis as { AudioContext?: unknown }).AudioContext;
+  (globalThis as { AudioContext?: unknown }).AudioContext = FakeIosAudioContext;
+  t.mock.method(globalThis, 'fetch', async () => {
+    const ab = new ArrayBuffer(16);
+    fetchedBuffers.add(ab);
+    return { ok: true, arrayBuffer: async () => ab } as Response;
+  });
+  t.after(() => { (globalThis as { AudioContext?: unknown }).AudioContext = prevAudioCtx; });
+
+  const sfx = new Sfx();
+  const win = new FakeEventTarget();
+  const doc = new FakeDoc();
+  const raf = makeRafHarness();
+  const lifecycle = createGameLifecycle({
+    onFrame: () => {},
+    targets: { audio: sfx },
+    env: {
+      win: win as unknown as Window,
+      doc: doc as unknown as Document,
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+    },
+  });
+  lifecycle.start();
+  sfx.unlock();
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Raw MP3 buffers were passed directly to decodeAudioData (no .slice(0) copy) and evicted from raw map.
+  assert.ok(decodedBuffers.length > 0);
+  for (const buf of decodedBuffers) {
+    assert.equal(fetchedBuffers.has(buf), true, 'decodeAudioData should receive raw ArrayBuffer without slice copy');
+  }
+  assert.equal((sfx as unknown as { raw: Map<string, unknown> }).raw.size, 0);
+
+  // visibilitychange hide/show suspends and resumes audio.
+  const initialResumes = resumeCalls;
+  doc.hidden = true;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(suspendCalls, 1);
+  doc.hidden = false;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(resumeCalls, initialResumes + 1);
+
+  // bfcache pagehide(persisted: true) -> pageshow suspends and resumes audio.
+  win.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+  assert.equal(suspendCalls, 2);
+  win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  assert.equal(resumeCalls, initialResumes + 2);
+
+  // iOS non-standard 'interrupted' state is recovered by sfx.resume().
+  activeCtx!.state = 'interrupted';
+  sfx.resume();
+  assert.equal(resumeCalls, initialResumes + 3);
+  assert.equal(activeCtx!.state, 'running');
+
+  // Redundant resume while already running is a no-op.
+  sfx.resume();
+  assert.equal(resumeCalls, initialResumes + 3);
+
+  lifecycle.disposeAll();
+});
+
+test('Spells.cancelCarves and Spells.dispose cancel delayed Force Push timeouts', async () => {
+  const scene = new THREE.Scene();
+  const rock = new THREE.Group();
+  const kit = new Map<string, THREE.Object3D>([['Rock_B', rock]]);
+  let carves = 0;
+  let rings = 0;
+  let warps = 0;
+  const fakeChunk = { alive: true, extent: 10 };
+  const fakePhysics = {
+    world: {
+      castRay: () => ({ timeOfImpact: 4.2, collider: { handle: 7 } }),
+    },
+    bodyOfCollider: () => ({ kind: 'chunk' }),
+  };
+  const fakeChunks = {
+    chunkOf: () => fakeChunk,
+    carve: () => { carves++; },
+    near: () => [],
+  };
+  const fakeProps = { bodiesNear: () => [], isLive: () => false };
+  const fakeFx = {
+    createSigil: () => ({ mesh: new THREE.Mesh(), mat: new THREE.ShaderMaterial() }),
+    shake() {},
+    punch() {},
+    freeze() {},
+    fogBurst() {},
+    ring: () => { rings++; },
+    sigil() {},
+    dust() {},
+    glow: { spawn() {} },
+  };
+  const fakeSfx = { whoosh() {}, boom() {} };
+
+  const spells = new Spells(
+    scene,
+    fakePhysics as never,
+    fakeProps as never,
+    fakeChunks as never,
+    fakeFx as never,
+    fakeSfx as never,
+    kit,
+    () => ({} as never),
+  );
+  const installHole = (): void => {
+    (spells as unknown as { activeHole: { pos: THREE.Vector3; swallowed: number; triggerWarp(): void; close(): void } | null }).activeHole = {
+      pos: new THREE.Vector3(0, 1, -10),
+      swallowed: 1,
+      triggerWarp: () => { warps++; },
+      close: () => {},
+    };
+  };
+
+  const castReq = {
+    spell: 'push' as const,
+    origin: new THREE.Vector3(0, 1, 0),
+    aim: new THREE.Vector3(0, 0, -1),
+    target: new THREE.Vector3(0, 1, -10),
+    camRight: new THREE.Vector3(1, 0, 0),
+    camUp: new THREE.Vector3(0, 1, 0),
+    screenDir: { x: 1, y: 0 },
+    power: 0.5,
+    eye: new THREE.Vector3(0, 1, 0),
+    cut: { plane: new THREE.Plane(), ray: new THREE.Vector3(0, 0, -1), along: new THREE.Vector3(1, 0, 0) },
+  };
+
+  // Positive control: without cancellation, Force Push fires its delayed carve, 3 rings, and warp timers.
+  installHole();
+  spells.cast(castReq);
+  await new Promise((r) => setTimeout(r, 280));
+  assert.equal(carves, 1);
+  assert.equal(rings, 3);
+  assert.equal(warps, 1);
+
+  // cancelCarves() cancels only the delayed wall carve timer while non-carve timers still fire.
+  carves = 0;
+  rings = 0;
+  warps = 0;
+  installHole();
+  spells.cast(castReq);
+  spells.cancelCarves();
+  await new Promise((r) => setTimeout(r, 280));
+  assert.equal(carves, 0);
+  assert.equal(rings, 3);
+  assert.equal(warps, 1);
+
+  // dispose() cancels all remaining delayed timers (rings, warp, wall-carve) and is idempotent.
+  rings = 0;
+  warps = 0;
+  carves = 0;
+  installHole();
+  spells.cast(castReq);
+  spells.dispose();
+  spells.dispose();
+  await new Promise((r) => setTimeout(r, 280));
+  assert.equal(carves, 0);
+  assert.equal(rings, 0);
+  assert.equal(warps, 0);
+});
+
+test('ValleyCreatures.dispose cancels delayed crystal chain-detonation timers', async () => {
+  const fakeFx = { glow: { spawn() {} }, smoke: { spawn() {} }, sparks() {}, ring() {}, shake() {} };
+  const fakeSfx = { crystalNova() {}, meow() {}, shearPoof() {}, purr() {} };
+  const creatures = new ValleyCreatures(fakeFx as never, fakeSfx as never);
+  // Meteor centre ~8 m from crystal [18, -3] (inside the 14 m hit radius) and ~15.8 m from crystal [13, 3],
+  // which is only ~7.8 m from the first, so the second is reached solely by the delayed 140 ms chain timer.
+  const castMeteor = (c: ValleyCreatures) => c.onSpell('meteor', new THREE.Vector3(23.1, 5, -9.1), new THREE.Vector3(23.1, 1, -9.1), 5, new THREE.Vector3(0, 1, 0));
+
+  // Control: without dispose, the delayed chain timer detonates the second crystal.
+  const control = new ValleyCreatures(fakeFx as never, fakeSfx as never);
+  let controlNovas = 0;
+  control.onCrystalNova = () => { controlNovas++; };
+  castMeteor(control);
+  assert.equal(controlNovas, 1);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(controlNovas, 2);
+  control.dispose();
+
+  let novas = 0;
+  creatures.onCrystalNova = () => { novas++; };
+  castMeteor(creatures);
+  const novasAtTrigger = novas;
+  assert.equal(novasAtTrigger, 1);
+
+  // Immediately dispose so any chained 140 ms setTimeout is cancelled and never fires.
+  creatures.dispose();
+  creatures.dispose();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(novas, novasAtTrigger);
+});
+
+test('Input and TouchControls tear down listeners and retry timers when AbortSignal aborts', async (t) => {
+  const win = new FakeEventTarget();
+  const doc = new FakeEventTarget();
+  const prevAdd = globalThis.addEventListener;
+  const prevRemove = globalThis.removeEventListener;
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  globalThis.addEventListener = win.addEventListener.bind(win) as typeof globalThis.addEventListener;
+  globalThis.removeEventListener = win.removeEventListener.bind(win) as typeof globalThis.removeEventListener;
+  (globalThis as { document?: unknown }).document = doc;
+  t.after(() => {
+    globalThis.addEventListener = prevAdd;
+    globalThis.removeEventListener = prevRemove;
+    (globalThis as { document?: unknown }).document = prevDoc;
+  });
+
+  let lockRequests = 0;
+  const canvas = Object.assign(new FakeEventTarget(), {
+    requestPointerLock() { lockRequests++; },
+    setPointerCapture() {},
+    style: {} as Record<string, string>,
+  });
+  const abort = new AbortController();
+  const input = new Input(canvas as unknown as HTMLCanvasElement, abort.signal);
+  input.active = true;
+  input.lock();
+  assert.equal(lockRequests, 1);
+
+  // Trigger a pointerlockerror retry (450 ms timer), then abort before it fires.
+  doc.dispatchEvent(new Event('pointerlockerror'));
+  abort.abort();
+
+  // After abort, keydown listeners are detached and retry timer never fires.
+  win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW', repeat: false }));
+  assert.equal(input.held('KeyW'), false);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(lockRequests, 1);
+
+  // TouchControls also detaches canvas listeners on AbortSignal.
+  const touchAbort = new AbortController();
+  let touchTriggered = 0;
+  const touchCanvas = Object.assign(new FakeEventTarget(), { setPointerCapture() {} });
+  const stickEl = { style: {} as Record<string, string> };
+  const buttons = { querySelectorAll: () => [] };
+  new TouchControls(
+    input,
+    touchCanvas as unknown as HTMLCanvasElement,
+    stickEl as unknown as HTMLElement,
+    buttons as unknown as HTMLElement,
+    () => { touchTriggered++; },
+    touchAbort.signal,
+  );
+  touchAbort.abort();
+  touchCanvas.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch', pointerId: 1, clientX: 50, clientY: 50 }));
+  assert.equal(touchTriggered, 0);
+});
+
+test('boot and static invariants: depth:false, scene.matrixAutoUpdate=false, lazy mediapipe import, unused GLBs removed', () => {
+  const mainSrc = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.match(mainSrc, /depth:\s*false/);
+  assert.match(mainSrc, /scene\.matrixAutoUpdate\s*=\s*false/);
+  assert.equal(mainSrc.includes('assets/props/forest.glb'), false);
+  assert.equal(mainSrc.includes('assets/props/watchtower.glb'), false);
+  assert.equal(mainSrc.includes('assets/props/ground_cover.glb'), false);
+  assert.match(mainSrc, /activeSpells\?\.dispose\(\)/);
+  assert.match(mainSrc, /activeCreatures\?\.dispose\(\)/);
+
+  const trackerSrc = readFileSync(new URL('../src/hand/tracker.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(trackerSrc, /^import\s+\{[^}]*\}\s+from\s+['"]@mediapipe\/tasks-vision['"]/m);
+  assert.match(trackerSrc, /import\s+type\s+\{[^}]*\}\s+from\s+['"]@mediapipe\/tasks-vision['"]/);
+  assert.match(trackerSrc, /import\(['"]@mediapipe\/tasks-vision['"]\)/);
 });

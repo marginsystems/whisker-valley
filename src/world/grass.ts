@@ -415,6 +415,14 @@ export function createMeadow(heightTexture: THREE.Texture, shared: FieldUniforms
   const far = createLayer({ count: 65_000, tile: 140, baseScale: 0.52, width: 0.155, inner: 13, skyNormal: 0.2, geometry: bladeGeometry(2), fragment: GRASS_FRAG, seed: 12, extraUniforms: grassUniforms }, heightTexture, shared);
   const flowers = createLayer({ count: 6_500, tile: 70, baseScale: 1.12, width: 1, flower: true, geometry: flowerGeometry(), fragment: FLOWER_FRAG, seed: 23 }, heightTexture, shared);
   group.add(near, far, flowers);
+  group.updateMatrix();
+  group.updateMatrixWorld(true);
+  for (const m of [near, far, flowers]) {
+    m.matrixAutoUpdate = false;
+    m.matrixWorldAutoUpdate = false;
+  }
+  group.matrixAutoUpdate = false;
+  group.matrixWorldAutoUpdate = false;
 
   // Share the live colour uniform objects across near & far grass layers so planet switches are instant!
   for (const m of [near, far]) {

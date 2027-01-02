@@ -58,7 +58,14 @@ export class MeadowCats {
   private time = 0;
   private frame = 0;
 
-  constructor(private fx: Effects, private sfx: Sfx, private say: (banner: string, colour: string) => void, rand: () => number) {
+  private fx: Effects;
+  private sfx: Sfx;
+  private say: (banner: string, colour: string) => void;
+
+  constructor(fx: Effects, sfx: Sfx, say: (banner: string, colour: string) => void, rand: () => number) {
+    this.fx = fx;
+    this.sfx = sfx;
+    this.say = say;
     const { spots, coats, goldenOne, goldenColor } = REMIX.cats;
     const gold: Coat = { fur: goldenColor, stripe: 0xb8690c, pale: 0xffe9a8, patch: 0xffffff, eyes: 0x4fd6c0, stripes: 0.8, patches: 0, paleness: 0.7, points: 0, shine: 0.14 };
     let next = 0;

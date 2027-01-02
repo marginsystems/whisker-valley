@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type Kit, KitInstancer, paintedCell, pieceBox } from './kit.ts';
 import { clearGrass, heightAt, type Terrain } from './terrain.ts';
 import type { Physics } from '../physics.ts';
@@ -700,6 +701,10 @@ export function buildTown(kit: Kit, terrain: Terrain, physics: Physics): Town {
   const flagMesh = new THREE.Mesh(flagGeo, flagMat);
   flagMesh.position.set(-20, towerInfo.y + 13 + 3.95, -24);
   flagMesh.castShadow = true;
+  flagMesh.updateMatrix();
+  flagMesh.updateMatrixWorld(true);
+  flagMesh.matrixAutoUpdate = false;
+  flagMesh.matrixWorldAutoUpdate = false;
   extras.add(flagMesh);
 
   // Warm cozy village lantern glows (emissive additive halos that fade up in Sunset/Twilight with ZERO PointLight shader cost!).
@@ -717,13 +722,20 @@ export function buildTown(kit: Kit, terrain: Terrain, physics: Physics): Town {
     [-29, 3.4, 7.6],   // Windmill doorway glow
     [25, 2.4, -4],     // Ancient ruins centerpiece glow
   ];
-  const haloGeo = new THREE.SphereGeometry(0.32, 10, 8);
+  const haloGeos: THREE.BufferGeometry[] = [];
   for (const [lx, ly, lz] of lanternSpots) {
-    const wy = heightAt(lx, lz) + ly;
-    const halo = new THREE.Mesh(haloGeo, glowMat);
-    halo.position.set(lx, wy, lz);
-    extras.add(halo);
+    const g = new THREE.SphereGeometry(0.32, 10, 8);
+    g.translate(lx, heightAt(lx, lz) + ly, lz);
+    haloGeos.push(g);
   }
+  const lanternHalos = new THREE.Mesh(mergeGeometries(haloGeos), glowMat);
+  for (const g of haloGeos) g.dispose();
+  lanternHalos.visible = false;
+  lanternHalos.updateMatrix();
+  lanternHalos.updateMatrixWorld(true);
+  lanternHalos.matrixAutoUpdate = false;
+  lanternHalos.matrixWorldAutoUpdate = false;
+  extras.add(lanternHalos);
 
   // Iconic Small Magic-inspired landmarks: Ancient Stone Ruins Colonnade, Windmill, Monolith & Stone Bridge.
   buildAncientRuins(kit, 25, -4, -0.42, buildings, footprints, terrain);
@@ -778,9 +790,14 @@ export function buildTown(kit: Kit, terrain: Terrain, physics: Physics): Town {
     curNight += (nightFactor - curNight) * 0.06;
     const flicker = 0.94 + Math.sin(t * 7.3) * 0.04 + Math.sin(t * 13.1) * 0.02;
     glowMat.opacity = Math.max(0, Math.min(0.92, curNight * 0.85 * flicker));
+    lanternHalos.visible = glowMat.opacity > 0.001;
   };
 
   group.add(inst.build());
+  extras.updateMatrix();
+  extras.matrixAutoUpdate = false;
   group.add(extras);
+  group.updateMatrix();
+  group.matrixAutoUpdate = false;
   return { group, footprints, blocked, buildings, chimneys, windmillRotor, windmillTowerName: 'windmill', updateAmbience };
 }

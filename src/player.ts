@@ -127,6 +127,10 @@ export class Player {
   private camRayDir = new THREE.Vector3();
   private camRay = new RAPIER.Ray(this.camPivot, this.camRayDir);
   private camEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private moveFwd = new THREE.Vector3();
+  private moveRight = new THREE.Vector3();
+  private moveWish = new THREE.Vector3();
+  private moveDesired = new THREE.Vector3();
 
   constructor(physics: Physics) {
     this.physics = physics;
@@ -370,9 +374,9 @@ export class Player {
     }
 
     // Wish direction from keys, relative to the camera yaw.
-    const f = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const r = new THREE.Vector3(-f.z, 0, f.x);
-    const wish = new THREE.Vector3();
+    const f = this.moveFwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const r = this.moveRight.set(-f.z, 0, f.x);
+    const wish = this.moveWish.set(0, 0, 0);
     if (input) {
       if (input.held('KeyW', 'ArrowUp')) wish.add(f);
       if (input.held('KeyS', 'ArrowDown')) wish.sub(f);
@@ -405,7 +409,7 @@ export class Player {
       this.velocity.y = Math.max(this.time < this.featherFallUntil ? -7.5 : -45, this.velocity.y - g * dt);
     }
 
-    const desired = this.velocity.clone().multiplyScalar(dt);
+    const desired = this.moveDesired.copy(this.velocity).multiplyScalar(dt);
     this.controller.computeColliderMovement(this.collider, desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
     const m = this.controller.computedMovement();
     this.position.x += m.x; this.position.y += m.y; this.position.z += m.z;

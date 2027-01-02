@@ -98,6 +98,10 @@ export class ParticleSystem {
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = kind === 'glow' ? 10 : 9;
+    this.points.updateMatrix();
+    this.points.updateMatrixWorld(true);
+    this.points.matrixAutoUpdate = false;
+    this.points.matrixWorldAutoUpdate = false;
   }
 
   setViewportHeight(h: number): void {

@@ -89,6 +89,7 @@ export interface NatureStyle {
 
 export async function loadNature(names: Record<string, NatureStyle>, onProgress: (done: number, total: number) => void): Promise<NatureKit> {
   const kit: NatureKit = new Map();
+  const matCache = new Map<string, THREE.MeshLambertMaterial>();
   const entries = Object.entries(names);
   let done = 0;
   await Promise.all(entries.map(async ([name, style]) => {
@@ -99,15 +100,31 @@ export async function loadNature(names: Record<string, NatureStyle>, onProgress:
       if (!(o instanceof THREE.Mesh)) return;
       const src = o.material as THREE.MeshStandardMaterial;
       sharePicture(src.map);
+      const mapSourceUuid = src.map?.source.uuid ?? 'none';
       if (FOLIAGE.test(src.name)) {
         // Broaden the broadleaf crown around its trunk while retaining the original tree placements.
         if (src.name === 'Leaves_NormalTree') o.geometry.scale(1.18, 1, 1.18);
         if (style.round !== 0) roundNormals(o.geometry, style.round ?? 0.8);
-        o.material = foliageMaterial(src, style.tint ?? new THREE.Color(1, 1, 1), style.sway ?? 0.02, style.round !== 0);
+        const tint = style.tint ?? new THREE.Color(1, 1, 1);
+        const sway = style.sway ?? 0.02;
+        const rounded = style.round !== 0;
+        const key = `f|${mapSourceUuid}|${tint.getHexString()}|${sway.toFixed(3)}|${rounded ? 1 : 0}`;
+        let mat = matCache.get(key);
+        if (!mat) {
+          mat = foliageMaterial(src, tint, sway, rounded);
+          matCache.set(key, mat);
+        }
+        o.material = mat;
       } else {
-        const m = new THREE.MeshLambertMaterial({ map: src.map, color: src.color, vertexColors: src.vertexColors });
-        if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-        o.material = patchValleyLambertMaterial(m);
+        const key = `s|${mapSourceUuid}|${src.color.getHexString()}|${src.vertexColors ? 1 : 0}`;
+        let mat = matCache.get(key);
+        if (!mat) {
+          const m = new THREE.MeshLambertMaterial({ map: src.map, color: src.color, vertexColors: src.vertexColors });
+          if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+          mat = patchValleyLambertMaterial(m);
+          matCache.set(key, mat);
+        }
+        o.material = mat;
       }
       o.castShadow = true;
       o.receiveShadow = true;
@@ -202,8 +219,15 @@ export class NatureInstancer {
       im.castShadow = b.shadow;
       im.receiveShadow = true;
       im.computeBoundingSphere();
+      im.updateMatrix();
+      im.matrixAutoUpdate = false;
+      im.matrixWorldAutoUpdate = false;
       g.add(im);
     }
+    g.updateMatrix();
+    g.updateMatrixWorld(true);
+    g.matrixAutoUpdate = false;
+    g.matrixWorldAutoUpdate = false;
     return g;
   }
 }

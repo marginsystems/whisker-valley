@@ -1,5 +1,5 @@
 import { download, waitFor } from './startup.ts';
-import { FilesetResolver, HandLandmarker, type NormalizedLandmark, type Landmark } from '@mediapipe/tasks-vision';
+import type { FilesetResolver, HandLandmarker, NormalizedLandmark, Landmark } from '@mediapipe/tasks-vision';
 
 /**
  * Webcam hand tracking with MediaPipe's Hand Landmarker (21 landmarks per hand).
@@ -152,6 +152,7 @@ export class HandTracker {
   /** Fetch the runtime and the model side by side. */
   private async download(signal: AbortSignal, retry: () => void, got: (share: number) => void): Promise<TrackerFiles> {
     if (this.files) return this.files;
+    const { FilesetResolver } = await import('@mediapipe/tasks-vision');
     const fileset = await FilesetResolver.forVisionTasks(new URL('mediapipe/wasm', document.baseURI).href);
     const bytes = { wasm: 0, model: 0 };
     const count = (part: keyof typeof bytes) => (n: number): void => {
@@ -202,6 +203,8 @@ export class HandTracker {
       waiting = false;
       signal.throwIfAborted();
       report('Starting the hand tracker');
+      const { HandLandmarker } = await import('@mediapipe/tasks-vision');
+      signal.throwIfAborted();
       binary = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
       const runtime = { ...fileset, wasmBinaryPath: binary };
       const create = (delegate: 'GPU' | 'CPU') => HandLandmarker.createFromOptions(runtime, {
